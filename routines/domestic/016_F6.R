@@ -87,4 +87,37 @@ saveRDS(aall, file.path(data_dir, 'intermediate_domestic_data_files/aall_F6.rds'
 
 aall[....._T.,onlyna=TRUE]<-aall[....._S.]
 dimnames(aall)
+gc()
+#reconstitute s12 as the sum of subsectors. 
+aall[.AT.S12+S12T+S12K+S124.S1+S12.LE._T.2022q4]
+aall[.AT.S1+S12.S12+S12T+S12K+S124.LE._T.2022q4]
+gc()
+
+aall[..S12...., onlyna=TRUE]  <- zerofiller(aall[..S121....]) + zerofiller(aall[..S12T....]) + zerofiller(aall[..S124....]) + 
+  zerofiller(aall[..S12Q....]) + zerofiller(aall[..S12O....])
+aall[...S12..., onlyna=TRUE]  <- zerofiller(aall[...S121...]) + zerofiller(aall[...S12T...]) + zerofiller(aall[...S124...]) + 
+  zerofiller(aall[...S12Q...]) + zerofiller(aall[...S12O...])
+
+
+
+aall[..S12...., onlyna=TRUE]  <- zerofiller(aall[..S12K....]) + zerofiller(aall[..S124....]) + 
+  zerofiller(aall[..S12Q....]) + zerofiller(aall[..S12O....])
+aall[...S12..., onlyna=TRUE]  <- zerofiller(aall[...S12K...]) + zerofiller(aall[...S124...]) + 
+  zerofiller(aall[...S12Q...]) + zerofiller(aall[...S12O...])
+aall[F4.AT.S12+S12T+S12K+S124.S1+S12.LE._T.2022q4]
+aall[.AT.S1+S12.S12+S12T+S12K+S124.LE._T.2022q4]
+
+### Override S12->S12 with the un-netted sum of the full intra-financial-sector 
+### block (S12K, S124, S12Q, S12O each-to-each), per Erza/Stefan — full override, no onlyna
+
+aall[..S12.S12...] <- apply(
+  zerofiller(aall[..S121+S12T+S124+S12Q+S12O.S121+S12T+S124+S12Q+S12O...]),
+  c(1,2,5,6,7), sum
+)
+
+
+
+aall[F4.AT.S12+S12T.S12.LE._T.2022q4]
+
+
 saveRDS(aall, file.path(data_dir, 'intermediate_domestic_data_files/aall_domestic.rds'))
