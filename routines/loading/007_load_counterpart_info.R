@@ -13,25 +13,13 @@ if (!exists("data_dir")) data_dir = getwd()
 nasq_10_f_cp=mds('Estat/nasq_10_f_cp/')
 dimnames(nasq_10_f_cp)
 
+#### CPQ 
+
 cpq_F2M=nasq_10_f_cp[MIO_EUR...STK+TRN..F22_F29..]
-dimnames(cpq_F2M)
-
-
-cpq_F3=mds('Estat/nasq_10_f_cp/Q.MIO_EUR...STK+TRN..F3.')
-helpmds("ESTAT/nasq_10_f_cp/Q.MIO_EUR...STK+TRN..F3.") 
-cpq_F3=mds('Estat/nasq_10_f_cp/Q.MIO_EUR...STK+TRN..F3.')
-
-cpq_F4=mds('Estat/nasq_10_f_cp/Q.MIO_EUR...STK+TRN..F4.')
-helpmds("ESTAT/nasq_10_f_cp/Q.MIO_EUR...STK+TRN..F4.")
-cpq_F4=mds('Estat/nasq_10_f_cp/Q.MIO_EUR...STK+TRN..F4.')
-
-cpq_F511=mds('Estat/nasq_10_f_cp/Q.MIO_EUR...STK+TRN..F511.')
-helpmds("ESTAT/nasq_10_f_cp/Q.MIO_EUR...STK+TRN..F511.")
-cpq_F511=mds('Estat/nasq_10_f_cp/Q.MIO_EUR...STK+TRN..F511.')
-
-cpq_F52=mds('Estat/nasq_10_f_cp/Q.MIO_EUR...STK+TRN..F52.')
-helpmds("ESTAT/nasq_10_f_cp/Q.MIO_EUR...STK+TRN..F52.")
-cpq_F52=mds('Estat/nasq_10_f_cp/Q.MIO_EUR...STK+TRN..F52.')
+cpq_F3=nasq_10_f_cp[MIO_EUR...STK+TRN..F3..]
+cpq_F4=nasq_10_f_cp[MIO_EUR...STK+TRN..F4..]
+cpq_F511=nasq_10_f_cp[MIO_EUR...STK+TRN..F511..]
+cpq_F52=nasq_10_f_cp[MIO_EUR...STK+TRN..F52..]
 
 
 ### create cpq raw 
@@ -45,30 +33,22 @@ cpq['F52......']<-cpq_F52['.....']
 
 saveRDS(cpq, file=file.path(data_dir, 'cpq_new.rds'))
 
-#### LOADING CPQ FDI
-cpq_F3_FDI=mds('Estat/nasq_10_f_cp/Q.MIO_EUR...STK+TRN..F3_FDI.')
-helpmds("ESTAT/nasq_10_f_cp/Q.MIO_EUR...STK+TRN..F3_FDI.")
-cpq_F3_FDI=mds('Estat/nasq_10_f_cp/Q.MIO_EUR...STK+TRN..F3_FDI.')
-
-cpq_F4_FDI=mds('Estat/nasq_10_f_cp/Q.MIO_EUR...STK+TRN..F4_FDI.')
-helpmds("ESTAT/nasq_10_f_cp/Q.MIO_EUR...STK+TRN..F4_FDI.")
-cpq_F4_FDI=mds('Estat/nasq_10_f_cp/Q.MIO_EUR...STK+TRN..F4_FDI.')
-
-cpq_F511_FDI=mds('Estat/nasq_10_f_cp/Q.MIO_EUR...STK+TRN..F511_FDI.')
-helpmds("ESTAT/nasq_10_f_cp/Q.MIO_EUR...STK+TRN..F511_FDI.")
-cpq_F511_FDI=mds('Estat/nasq_10_f_cp/Q.MIO_EUR...STK+TRN..F511_FDI.')
+####  CPQ FDI
+cpq_F3_FDI=nasq_10_f_cp[MIO_EUR...STK+TRN..F3_FDI..]
+cpq_F4_FDI=nasq_10_f_cp[MIO_EUR...STK+TRN..F4_FDI..]
+cpq_F511_FDI=nasq_10_f_cp[MIO_EUR...STK+TRN..F511_FDI..]
 
 cpq_fdi=add.dim(cpq_F3_FDI, .dimname = 'INSTR', .dimcodes = c('F3', 'F4', 'F511'), .fillall = FALSE)
 gc()
 
-cpq_fdi['F4....']<-cpq_F4_FDI['...']
-cpq_fdi['F511....']<-cpq_F511_FDI['...']
+cpq_fdi['F4......']<-cpq_F4_FDI['.....']
+cpq_fdi['F511......']<-cpq_F511_FDI['.....']
 
 ### create cpq_fdi raw 
 saveRDS(cpq_fdi, file=file.path(data_dir, 'cpq_fdi_new.rds'))
 
 ##### plug this in at the end of the nasa_10_f_cp loader....
-cpa=cpa_raw=mds('EStat/nasa_10_f_cp') 
+cpa=cpa_raw=mds('EStat/nasa_10_f_cp')
 
 cpinfo=cpa['STK.S2+S1.S1+S11.F3.ASS+LIAB.MIO_NAC..']
 qsinfo=MDstats::mds('ECB/QSA/Q.N..W1+W2.S1+S11.S1.N.A+L.LE.F3.T._Z.XDC._T.S.V.N._T')
