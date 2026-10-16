@@ -11,20 +11,20 @@ if (!exists("loaded_dir")) loaded_dir = data_dir
 
 
 # Load NASQ data that was already processed in 008_load_NASQ.R
-nasq_S = readRDS(file.path(loaded_dir, "domestic_loading_data_files/nasq_S.rds"))
-nasq_F = readRDS(file.path(loaded_dir, "domestic_loading_data_files/nasq_F.rds"))
-
+nasq_S = readRDS(file.path(data_dir, "domestic_loading_data_files/nasq_S.rds"))
+nasq_F = readRDS(file.path(data_dir, "domestic_loading_data_files/nasq_F.rds"))
+dimnames(nasq_S)
 # Extract quarterly data from 1999Q4 onwards
-lq=nasq_S["ASS....1999q4:"]
-lq_l=nasq_S["LIAB....1999q4:"]
-lqt=nasq_F["ASS....1999q4:"]
-lqt_l=nasq_F["LIAB....1999q4:"]
-
+lq=nasq_S[".ASS...1999q4:"]
+lq_l=nasq_S[".LIAB...1999q4:"]
+lqt=nasq_F[".ASS...1999q4:"]
+lqt_l=nasq_F[".LIAB...1999q4:"]
+dimnames(lq)
 # Standardize dimension names
-names(dimnames(lq))[[1]] = names(dimnames(lqt))[[1]] = names(dimnames(lq_l))[[1]] = names(dimnames(lqt_l))[[1]] = 'REF_AREA'
+names(dimnames(lq))[[3]] = names(dimnames(lqt))[[3]] = names(dimnames(lq_l))[[3]] = names(dimnames(lqt_l))[[3]] = 'REF_AREA'
 names(dimnames(lq))[[2]] = names(dimnames(lqt))[[2]] = names(dimnames(lq_l))[[2]] = names(dimnames(lqt_l))[[2]] = 'INSTR'
-names(dimnames(lq))[[3]] = names(dimnames(lqt))[[3]] = 'REF_SECTOR'
-names(dimnames(lq_l))[[3]] = names(dimnames(lqt_l))[[3]] = 'COUNTERPART_SECTOR'
+names(dimnames(lq))[[1]] = names(dimnames(lqt))[[1]] = 'REF_SECTOR'
+names(dimnames(lq_l))[[1]] = names(dimnames(lqt_l))[[1]] = 'COUNTERPART_SECTOR'
 
 ####### RENAME SECTORS AND INSTRUMENTS!
 
@@ -50,11 +50,6 @@ lqt[.F6N..]<-lqt[.F62..]+lqt[.F6M..]
 lq_l[.F6N..]<-lq_l[.F62..]+lq_l[.F6M..]
 lqt_l[.F6N..]<-lqt_l[.F62..]+lqt_l[.F6M..]
 
-####EA18=EA19=EA20
-lq["EA18..."]=lq["EA19..."]<-lq["EA20..."]
-lqt["EA18..."]=lqt["EA19..."]<-lqt["EA20..."]
-lq_l["EA18..."]=lq_l["EA19..."]<-lq_l["EA20..."]
-lqt_l["EA18..."]=lqt_l["EA19..."]<-lqt_l["EA20..."]
 
 # Save processed NASQ data
 saveRDS(lq, file.path(data_dir, 'intermediate_domestic_data_files/nasq_processed_assets_stocks.rds'))
