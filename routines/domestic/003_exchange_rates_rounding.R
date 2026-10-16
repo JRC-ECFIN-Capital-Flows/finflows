@@ -5,7 +5,7 @@ library(tidyr)
 
 # Set data directory
 if (!exists("data_dir")) data_dir = getwd()
-if (!exists("loaded_dir")) loaded_dir = data_dir
+if (!exists("loaded_dir")) loaded_dir = getwd()
 
 # Load data
 aall=readRDS(file.path(data_dir, 'intermediate_domestic_data_files/aall_qsa_assumptions.rds'))
@@ -13,19 +13,14 @@ aaF3_STO=readRDS(file.path(loaded_dir, 'eurostat_f3_stocks.rds'))
 aaF3_FLO=readRDS(file.path(loaded_dir, 'eurostat_f3_flows.rds'))
 fxpppQ=readRDS(file.path(loaded_dir, 'imf_ecb_exchange_rates.rds'))
 
-# Define function to fill NA values with a specified value (default: 0)
-zerofiller=function(x, fillscalar=0){
-  temp=copy(x)
-  temp[onlyna=TRUE]=fillscalar
-  temp
-}
-
 # Purpose: Calculate exchange rates between national currencies and euro using debt securities data,
-# then use these rates to convert all financial instruments from national currency to euro
+# then use these rates to convert all financial instruments from national currency to euro.
+# Primary source: Eurostat (EUR per unit of national currency = MIO_EUR / MIO_NAC).
+# First gap filler: IMF file provided by Stefan (national currency per USD), converted to EUR per
+# national currency as (EUR per USD) / (NAC per USD) using the EA row of the same file.
+# Second gap filler: ECB EXR spot rates (units of currency per EUR, inverted), for the remaining gaps.
 
-# SECTION 1: Calculate Exchange Rates for Stocks
-# Calculate exchange rates by dividing EUR values by NAC values
-# This gives us EUR per unit of national currency
+# SECTION 1: Calculate Exchange Rates for Stocks (end of period)
 xrates_STO=aaF3_STO[".MIO_EUR."]/aaF3_STO[".MIO_NAC."]
 
 # Verification checks for specific countries and periods
@@ -35,8 +30,7 @@ xrates_STO['RO.']      # Verify Romania's complete time series
 # Save stock exchange rates for future use
 saveRDS(xrates_STO, file.path(data_dir, 'xrates_sto_1.rds'))
 
-# SECTION 2: FLOW EXCHANGE RATES (Period average rates)
-# Calculate average exchange rates for flows
+# SECTION 2: FLOW EXCHANGE RATES (period average)
 xrates_FLO=aaF3_FLO[".MIO_EUR."]/aaF3_FLO[".MIO_NAC."]
 
 # Verification checks
@@ -46,10 +40,10 @@ xrates_FLO['RO.']      # Verify Romania's complete time series
 # Save flow exchange rates
 saveRDS(xrates_FLO, file.path(data_dir, 'xrates_flo.rds'))
 
-############ FILL GAPS USING DATA PROVIDED BY STEFAN
+############ FILL GAPS USING DATA PROVIDED BY STEFAN (national currency per USD)
 
-# Transform data from wide to long format for easier processing
-# Each row will contain: country, indicator, time, and exchange rate
+# Transform data from wide to long format
+# Each row will contain: country, indicator (XRE = end of period, XRA = period average), time, rate
 fxpppQ_long <- fxpppQ %>%
   pivot_longer(
     cols = starts_with("X"),  # Columns starting with X contain time periods
@@ -60,11 +54,18 @@ fxpppQ_long <- fxpppQ %>%
 # Clean time column by removing 'X' prefix from period identifiers
 fxpppQ_long$TIME <- gsub("X", "", fxpppQ_long$TIME)
 
-# Convert to data.table format and ensure data cleanliness
+# Convert to data.table format
 fxpppQ_dt <- as.data.table(fxpppQ_long)
 
-# Remove any rows with NA values in key columns to ensure data integrity
-fxpppQ_dt <- fxpppQ_dt[!is.na(COUNTRY) & !is.na(INDICATOR) & !is.na(TIME)]
+# Remove rows with NA keys or NA values, so that empty observations do not enter the md3 object
+fxpppQ_dt <- fxpppQ_dt[!is.na(COUNTRY) & !is.na(INDICATOR) & !is.na(TIME) & !is.na(EXCHANGE_RATE)]
+
+# Convert to EUR per unit of national currency: (EUR per USD) / (NAC per USD)
+# The EA row of the IMF file is the euro series (EUR per USD)
+fxpppQ_dt <- merge(fxpppQ_dt, fxpppQ_dt[COUNTRY=='EA', .(INDICATOR, TIME, EUR_USD=EXCHANGE_RATE)], by=c('INDICATOR','TIME'))
+fxpppQ_dt[, EXCHANGE_RATE := EUR_USD/EXCHANGE_RATE]
+fxpppQ_dt[, EUR_USD := NULL]
+setcolorder(fxpppQ_dt, c('COUNTRY','INDICATOR','TIME','EXCHANGE_RATE'))
 
 # Create structure for dimensions
 dim_struct <- list(
@@ -82,68 +83,107 @@ fxppmd3 <- as.md3(
   na.rm = TRUE
 )
 
+# Split end-of-period (XRE) and average (XRA) rates, both now in EUR per unit of national currency
 fxppXRE=fxppmd3[,2,]
 fxppXRA=fxppmd3[,1,]
 
 # Standardize dimension names across all arrays to ensure compatibility
-# 'REF_AREA' is used as the standard name for geographical dimension
 names(dimnames(xrates_STO))[[1]] = 'REF_AREA'
 names(dimnames(xrates_FLO))[[1]] = 'REF_AREA'
 names(dimnames(fxppXRE))[[1]] = 'REF_AREA'
 names(dimnames(fxppXRA))[[1]] = 'REF_AREA'
-names(dimnames(fxppmd3))[[1]] = 'REF_AREA'
 
-
+# Eurostat empty-with-flag observations are read as Inf (e.g. IE before 2002, CZ 2004q1 flows):
+# turn them into NA so that the fillers below (onlyna=TRUE) can replace them
+dx=as.data.table(xrates_STO, .simple=TRUE, na.rm=TRUE)
+ddn=attr(dx,'dcstruct')
+dx=dx[is.finite(obs_value)]
+attr(dx,'dcstruct')=ddn
+xrates_STO=as.md3(dx)
+dx=as.data.table(xrates_FLO, .simple=TRUE, na.rm=TRUE)
+ddn=attr(dx,'dcstruct')
+dx=dx[is.finite(obs_value)]
+attr(dx,'dcstruct')=ddn
+xrates_FLO=as.md3(dx)
 
 # Get common dimensions between datasets to ensure proper alignment
-# For stock exchange rates
-common_countries <- dimcodes(xrates_STO)$REF_AREA$code  # Get countries from stock rates
-common_times <- dimcodes(xrates_STO)$TIME              # Get time periods from stock rates
+common_countries <- dimcodes(xrates_STO)$REF_AREA$code
+common_times <- dimcodes(xrates_STO)$TIME
+common_countries_F <- dimcodes(xrates_FLO)$REF_AREA$code
+common_times_F <- dimcodes(xrates_FLO)$TIME
 
-# For flow exchange rates
-common_countries_F <- dimcodes(xrates_FLO)$REF_AREA$code  # Get countries from flow rates
-common_times_F <- dimcodes(xrates_FLO)$TIME              # Get time periods from flow rates
+# Subsets of the IMF-derived rates matching the dimensions of the Eurostat rates
+fxppXRE_subset <- fxppXRE[common_countries, common_times]
+fxppXRA_subset <- fxppXRA[common_countries_F, common_times_F]
 
-# Create subsets of supplementary exchange rate data matching the dimensions of original data
-# This ensures dimensional compatibility for the subsequent merging operations
-fxppXRE_subset <- fxppXRE[common_countries, common_times]        # Subset for stock rates
-fxppXRA_subset <- fxppXRA[common_countries_F, common_times_F]    # Subset for flow rates
+# Fill NA values in the Eurostat rates with the IMF-derived rates (Eurostat remains primary)
+xrates_STO[., usenames=TRUE, onlyna=TRUE] = fxppXRE_subset[.]
+xrates_FLO[., usenames=TRUE, onlyna=TRUE] = fxppXRA_subset[.]
 
-# Fill NA values in the original exchange rate arrays with values from supplementary data
-# Using zerofiller function to replace any remaining NAs with zeros
-xrates_STO[., usenames=TRUE, onlyna=TRUE] = fxppXRE_subset[.]  # Fill stock rates
-xrates_FLO[., usenames=TRUE, onlyna=TRUE] = fxppXRA_subset[.]  # Fill flow rates
+############ FILL REMAINING GAPS WITH ECB EXR (spot rates, euro as denominator)
+
+# Non-euro currencies of the countries in aall; EXR gives units of currency per EUR, we need EUR per unit
+exr = mds('ECB/EXR/Q.GBP+BGN+CZK+DKK+HUF+PLN+RON+SEK+HRK.EUR.SP00.A+E')
+exr = 1/exr
+
+# End-of-period (E) for stocks, average (A) for flows
+exrE = exr[".E."]
+exrA = exr[".A."]
+
+# Currency codes to the country codes used in the Eurostat objects (EL/UK convention)
+exrE["UK."] = exrE["GBP."]; exrA["UK."] = exrA["GBP."]
+exrE["BG."] = exrE["BGN."]; exrA["BG."] = exrA["BGN."]
+exrE["CZ."] = exrE["CZK."]; exrA["CZ."] = exrA["CZK."]
+exrE["DK."] = exrE["DKK."]; exrA["DK."] = exrA["DKK."]
+exrE["HU."] = exrE["HUF."]; exrA["HU."] = exrA["HUF."]
+exrE["PL."] = exrE["PLN."]; exrA["PL."] = exrA["PLN."]
+exrE["RO."] = exrE["RON."]; exrA["RO."] = exrA["RON."]
+exrE["SE."] = exrE["SEK."]; exrA["SE."] = exrA["SEK."]
+exrE["HR."] = exrE["HRK."]; exrA["HR."] = exrA["HRK."]
+names(dimnames(exrE))[[1]] = 'REF_AREA'
+names(dimnames(exrA))[[1]] = 'REF_AREA'
+
+exr_countries = c('UK','BG','CZ','DK','HU','PL','RO','SE','HR')
+exrE_subset = exrE[exr_countries, common_times]
+exrA_subset = exrA[exr_countries, common_times_F]
+
+xrates_STO[paste(exr_countries, collapse='+') %&% ".", usenames=TRUE, onlyna=TRUE] = exrE_subset[.]
+xrates_FLO[paste(exr_countries, collapse='+') %&% ".", usenames=TRUE, onlyna=TRUE] = exrA_subset[.]
 
 # Verification checks
 xrates_STO[BG.]  # Check Bulgaria's stock rates
 xrates_FLO[BG.]  # Check Bulgaria's flow rates
+xrates_STO[UK.]  # Check UK stock rates (Eurostat to 2020q2, IMF to 2024q3, EXR afterwards)
 
-# Add 'STO' dimension to distinguish between stock and flow rates
-# 'LE' code for stock rates (Level/End-of-period)
-xrates_STO_new <- add.dim(xrates_STO, 
-                          .dimname = "STO", 
-                          .dimcodes = "LE")
-
+# Add 'STO' dimension: 'LE' for stock rates, 'F' for flow rates
+xrates_STO_new <- add.dim(xrates_STO, .dimname = "STO", .dimcodes = "LE")
 xrates_STO_new["F.."]<-NA
-
-# Add 'STO' dimension for flow rates
-# 'F' code for flow rates
-xrates_FLO_new <- add.dim(xrates_FLO, 
-                          .dimname = "STO", 
-                          .dimcodes = "F")
-
+xrates_FLO_new <- add.dim(xrates_FLO, .dimname = "STO", .dimcodes = "F")
 xrates_STO_new["F.."]<-xrates_FLO_new
 
-xrates_STO_new[".EA18+EA19+EA20."]<-1
-xrates_STO_new["F.EA18+EA19+EA20+UK."]
+# Euro area aggregates are already in EUR
+xrates_STO_new[".EA18+EA19+EA20+EA21."]<-1
+
+# Eurostat/IMF country codes to ECB codes used in aall: EL -> GR, UK -> GB
+xrates_STO_new[".GR."] = xrates_STO_new[".EL."]
+xrates_STO_new[".GB."] = xrates_STO_new[".UK."]
+
+# Periods present in aall but not in the exchange rate sources take the last available rate
+missing_times = setdiff(as.character(dimnames(aall)$TIME), as.character(dimnames(xrates_STO_new)$TIME))
+last_time = as.character(max(dimnames(xrates_STO_new)$TIME))
+if (length(missing_times)) xrates_STO_new[".." %&% paste(missing_times, collapse='+')] = xrates_STO_new[".." %&% last_time]
 
 xrates<-xrates_STO_new
+
+# Verification checks
+xrates["LE.GB+GR+BG+IE+HU."]
+as.data.table(xrates, .simple=TRUE, na.rm=TRUE)[is.infinite(obs_value)]   # must be empty
 
 # Clear memory
 gc()
 
 # Check specific value before conversion
-aall[F2M..S1.S0.LE._T.2008q4]
+aall[F3..S1.S0.LE._T.2008q4]
 
 saveRDS(xrates, file.path(data_dir, 'xrates_final.rds'))
 
@@ -152,8 +192,9 @@ aall1=copy(aall)
 aall=aall1*xrates
 
 # Verify conversion
-aall1[F2M..S1.S0.LE._T.2008q4]
-aall[F2M..S1.S0.LE._T.2008q4]
+aall1[F3..S1.S0.LE._T.2008q4]
+aall[F3..S1.S0.LE._T.2008q4]
+aall["F3.GB.S1.S0.LE._T.2020q2+2020q3"]
 
 # Clear memory and save converted data
 gc()
@@ -162,15 +203,12 @@ saveRDS(aall, file.path(data_dir, 'intermediate_domestic_data_files/aall_xrates.
 ################## 
 # ROUNDING SECTION
 # Due to memory constraints, rounding needs to be done in chunks
-# Instead of: aall_rounded[......] = round(aall1[......])
 
-# Define function to process a chunk of sectors
 # Rounds values for specified sectors while maintaining all other dimensions
 process_sector_chunk <- function(aall1, sectors) {
-  # Process chunk: round values for specified sectors across all other dimensions
   # Dimensions order: INSTR, REF_AREA, REF_SECTOR, COUNTERPART_SECTOR, STO, CUST_BREAKDOWN, TIME
   aall[TRUE, TRUE, sectors, TRUE, TRUE, TRUE, TRUE] = round(aall[TRUE, TRUE, sectors, TRUE, TRUE, TRUE, TRUE])
-  gc()  # Clean memory after processing chunk
+  gc()
   return(aall)
 }
 
@@ -178,23 +216,16 @@ process_sector_chunk <- function(aall1, sectors) {
 ref_sectors <- dimcodes(aall)$REF_SECTOR$code
 
 # Set chunk processing parameters
-chunk_size <- 2  # Process 2 sectors at a time
+chunk_size <- 2
 n_chunks <- ceiling(length(ref_sectors) / chunk_size)
 
 # Process data in chunks
 for(i in 1:n_chunks) {
-  # Calculate sector indices for current chunk
   start_idx <- (i-1)*chunk_size + 1
   end_idx <- min(i*chunk_size, length(ref_sectors))
-  
-  # Get sectors for current chunk
   sector_chunk <- ref_sectors[start_idx:end_idx]
-  
-  # Process the chunk
-  gc()  # Clear memory before processing new chunk
+  gc()
   aall <- process_sector_chunk(aall, sector_chunk)
-  
-  # Log progress
   cat("Processed sectors:", paste(sector_chunk, collapse=", "), "\n")
 }
 
