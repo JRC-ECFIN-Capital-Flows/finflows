@@ -222,8 +222,8 @@ aall=as.md3(dall)
 sinstr_str = paste(sinstr, collapse = "+")
 aall[sinstr_str %&% "..S2...."] = aall[sinstr_str %&% "..S0...."] - aall[sinstr_str %&% "..S1...."]
 aall[sinstr_str %&% "...S2..."] = aall[sinstr_str %&% "...S0..."] - aall[sinstr_str %&% "...S1..."]
-aall[sinstr %&% "..S2...."] = aall[sinstr %&% "..S0...."] - aall[sinstr %&% "..S1...."]
-aall[sinstr %&% "...S2..."] = aall[sinstr %&% "...S0..."] - aall[sinstr %&% "...S1..."]
+#aall[sinstr %&% "..S2...."] = aall[sinstr %&% "..S0...."] - aall[sinstr %&% "..S1...."]
+#aall[sinstr %&% "...S2..."] = aall[sinstr %&% "...S0..."] - aall[sinstr %&% "...S1..."]
 
 aall[..S12R....] = aall[..S124....]+aall[..S12O....]+aall[..S12Q....]
 aall[...S12R...] = aall[...S124...]+aall[...S12O...]+aall[...S12Q...]
@@ -233,6 +233,7 @@ aall[...S12R...] = aall[...S124...]+aall[...S12O...]+aall[...S12Q...]
 dimnames(aall)$REF_AREA[dimnames(aall)$REF_AREA=='I7'] = 'EA18'
 dimnames(aall)$REF_AREA[dimnames(aall)$REF_AREA=='I8'] = 'EA19'
 dimnames(aall)$REF_AREA[dimnames(aall)$REF_AREA=='I9'] = 'EA20'
+dimnames(aall)$REF_AREA[dimnames(aall)$REF_AREA=='I10'] = 'EA21'
 
 # Save 
 saveRDS(aall, file.path(data_dir, 'intermediate_domestic_data_files/aall_qsa.rds'))
