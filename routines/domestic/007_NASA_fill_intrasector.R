@@ -7,8 +7,8 @@ if (!exists("data_dir")) data_dir = getwd()
 if (!exists("loaded_dir")) loaded_dir = data_dir
 
 # Load consolidated data
-lc = readRDS(file.path(loaded_dir, "domestic_loading_data_files/nasa_consolidated_stocks_assets.rds"))
-lct = readRDS(file.path(loaded_dir, "domestic_loading_data_files/nasa_consolidated_flows_assets.rds"))
+lc = readRDS(file.path(data_dir, "domestic_loading_data_files/nasa_consolidated_stocks_assets.rds"))
+lct = readRDS(file.path(data_dir, "domestic_loading_data_files/nasa_consolidated_flows_assets.rds"))
 aall=readRDS(file.path(data_dir, "intermediate_domestic_data_files/aall_NASA_S0.rds"))
 
 # Load processed quarterly data
@@ -53,9 +53,6 @@ lct[.F6N..]<-lct[.F62..]+lct[.F6M..]
 lc_q=copy(lc); frequency(lc_q)='Q'
 lct_q=copy(lct); frequency(lct_q)='Q'
 
-####EA18=EA19=EA20
-lc_q["..EA18.", onlyna=TRUE]=lc_q["..EA19.", onlyna=TRUE]<-lc_q["..EA20.", onlyna=TRUE]<-lc_q["..EA21."]
-lct_q["..EA18.", onlyna=TRUE]=lct_q["..EA19.", onlyna=TRUE]<-lct_q["..EA20.", onlyna=TRUE]<-lct_q["..EA21."]
 
 ##############################################################################
 # ALIGN DIMENSIONS BEFORE SUBTRACTION
@@ -87,7 +84,7 @@ temp=add.dim(stock_assets, .dimname = 'COUNTERPART_SECTOR', .dimcodes = c(sa_sec
 temp[S1....]<-NA
 
 # Apply the same logic to all sectors in the list
-sectors_list <- c('S1', 'S11', 'S12', 'S121', 'S12K', 'S122', 'S12T', 'S123', 'S124', 'S125', 'S12O', 'S126', 'S127', 'S128', 'S12Q', 'S129', 'S13', 'S14', 'S1M', 'S15', 'S2', 'S21', 'S2I')
+sectors_list <- c('S1', 'S11', 'S121', 'S12K', 'S122', 'S12T', 'S123', 'S124', 'S125', 'S12O', 'S126', 'S127', 'S128', 'S12Q', 'S129', 'S13', 'S14', 'S1M', 'S15', 'S2', 'S21', 'S2I')
 
 for (sector in sectors_list) {
   temp[paste0(sector, '.', sector, '...')] <- intra_stock_assets[paste0(sector, '...')]
