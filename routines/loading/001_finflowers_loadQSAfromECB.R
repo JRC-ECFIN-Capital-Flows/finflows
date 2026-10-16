@@ -19,7 +19,7 @@ if (!dir.exists('C:/Users/Public/finflowsbuffer')) {
 }
 
 xss = 'S1+S11+S1M+S13+S12K+S12T+S121+S124+S12O+S12Q'
-xii = 'F+F21+F2M+F3+F4+F51+F511+F51M+F52+F6+F6N+F6O+F7+F81+F89'
+xii = 'F+F2+F21+F2M+F3+F4+F51+F511+F51M+F52+F6+F6N+F6O+F7+F81+F89'
 
 lll = list(A = list(), L = list())
 
@@ -207,6 +207,6 @@ codedescriptions$STO = helpmds('ECB/QSA', dim = 'STO', verbose = FALSE)
 codedescriptions$CUST_BREAKDOWN = helpmds('ECB/QSA', dim = 'CUST_BREAKDOWN', verbose = FALSE)
 
 saveRDS(codedescriptions, file.path(data_dir, 'codedescriptions.rds'))
-saveRDS(lll, file.path(data_dir, 'fflist.rds'))
+saveRDS(lll, file.path(loaded_dir, 'fflist.rds'))
 
 gc()
