@@ -49,7 +49,7 @@ bop_iip= mds('ESTAT/bop_eu6_q/........')
 
 gc()
 # and now filter
-iamd3eu=bop_iip["..S1.S1+S121+S122+S123+S12K+S12M+S12T+S13+S1P+S1V+S1N+S11+S124+S12Q+S1M.ASS+LIAB.NSA..1999q1+1999q2+1999q3+1999q4+2000q1+2000q2+2000q3+2000q4+2001q1+2001q2+2001q3+2001q4+2002q1+2002q2+2002q3+2002q4+2003q1+2003q2+2003q3+2003q4+2004q1+2004q2+2004q3+2004q4+2005q1+2005q2+2005q3+2005q4+2006q1+2006q2+2006q3+2006q4+2007q1+2007q2+2007q3+2007q4+2008q1+2008q2+2008q3+2008q4+2009q1+2009q2+2009q3+2009q4+2010q1+2010q2+2010q3+2010q4+2011q1+2011q2+2011q3+2011q4+2012q1+2012q2+2012q3+2012q4+2013q1+2013q2+2013q3+2013q4+2014q1+2014q2+2014q3+2014q4+2015q1+2015q2+2015q3+2015q4+2016q1+2016q2+2016q3+2016q4+2017q1+2017q2+2017q3+2017q4+2018q1+2018q2+2018q3+2018q4+2019q1+2019q2+2019q3+2019q4+2020q1+2020q2+2020q3+2020q4+2021q1+2021q2+2021q3+2021q4+2022q1+2022q2+2022q3+2022q4+2023q1+2023q2+2023q3+2023q4+2024q1+2024q2+2024q3+2024q4+2025q1+2025q2+2025q3"]
+iamd3eu=bop_iip["..S1.S1+S121+S122+S123+S12K+S12M+S12T+S13+S1P+S1V+S1N+S11+S124+S12Q+S1M.ASS+LIAB.NSA..1999q4:"]
 
 saveRDS(iamd3eu, file.path(data_dir, 'bop_cps_euea.rds'))
 
@@ -57,17 +57,59 @@ gc()
 
 ##############################################################
 #### Balance of payments + IIP of the EU institutions     ####
-#### quarterly data                                       ####
+#### Sources: Eurostat bop_euins6_q (Q) and bop_euins6_iip (A)
+#### Full loads return HTTP 413: at most two dimensions   ####
+#### may be left open. Chunked by geo x blocks of 20      ####
+#### partners; bop_item fixed to the financial-account    ####
+#### items used in the filling script; sector10, sectpart ####
+#### and stk_flow left open.                              ####
 ##############################################################
 
-#euibopraw=MDstats:::.mdEstat('Estat/bop_euins6_q'); gc()
-euibopraw=mds('Estat/bop_euins6_q'); gc()
+eui_items=c('FA','FA__D__F','FA__O__F','FA__O__F2','FA__O__F4','FA__O__F519','FA__O__F89','FA__P__F','FA__P__F3','FA__P__F3__S','FA__P__F3__L','FA__P__F51')
+# bop_euins6_iip rejects FA__D__F with HTTP 400 (in codelist, but refused on every cell tested, Oct 2026)
+eui_items_iip=setdiff(eui_items,'FA__D__F')
+
+# one query per (geo, block of partners); partners joined with '+'
+# dimension order: freq.currency.bop_item.sector10.sectpart.stk_flow.partner.geo
+euiload=function(geo,blocks,dataflow,freq,items) {
+  ll=paste0('Estat/',dataflow,'/',freq,'.EUR.',paste(items,collapse='+'),'....',sapply(blocks,paste,collapse='+'),'.',geo)
+  message(Sys.time() , ': loading ',dataflow,' ',geo,'...')
+  lapply(as.list(ll), \(x) try(mds(x,drop=FALSE),silent=TRUE))
+}
+
+#### quarterly BOP: bop_euins6_q
+
+# populated geo and partner codes read from the data (helpmds lists possible codes, not populated ones)
+euibop_a=mds('Estat/bop_euins6_q/Q.EUR.FA__O__F.S1.S1.ASS..',drop=FALSE)
+euibop_l=mds('Estat/bop_euins6_q/Q.EUR.FA__O__F.S1.S1.LIAB..',drop=FALSE)
+euibop_geo=union(dimnames(euibop_a)$geo,dimnames(euibop_l)$geo)
+euibop_partner=union(dimnames(euibop_a)$partner,dimnames(euibop_l)$partner)
+rm(euibop_a,euibop_l); gc()
+
+euibop_blocks=split(euibop_partner,ceiling(seq_along(euibop_partner)/20))
+
+euibop_out=lapply(as.list(euibop_geo),euiload,blocks=euibop_blocks,dataflow='bop_euins6_q',freq='Q',items=eui_items)
+euibopraw=combineloadedbits(euibop_out)
 dim(euibopraw)
 saveRDS(euibopraw, file.path(data_dir, 'bop_eui.rds'))
+rm(euibop_out); gc()
 
-euiiipraw=MDstats:::.mdEstat('Estat/bop_euins6_iip'); gc()
+#### annual IIP: bop_euins6_iip
+
+euiiip_a=mds('Estat/bop_euins6_iip/A.EUR.FA__O__F.S1.S1.A_LE..',drop=FALSE)
+euiiip_l=mds('Estat/bop_euins6_iip/A.EUR.FA__O__F.S1.S1.L_LE..',drop=FALSE)
+euiiip_geo=union(dimnames(euiiip_a)$geo,dimnames(euiiip_l)$geo)
+euiiip_partner=union(dimnames(euiiip_a)$partner,dimnames(euiiip_l)$partner)
+rm(euiiip_a,euiiip_l); gc()
+
+# blocks of 10 here: with the 11 items, 20 partners per query makes MDstats fail on the response (15 passes, 20 does not; Oct 2026)
+euiiip_blocks=split(euiiip_partner,ceiling(seq_along(euiiip_partner)/10))
+
+euiiip_out=lapply(as.list(euiiip_geo),euiload,blocks=euiiip_blocks,dataflow='bop_euins6_iip',freq='A',items=eui_items_iip)
+euiiipraw=combineloadedbits(euiiip_out)
 dim(euiiipraw)
 saveRDS(euiiipraw, file.path(data_dir, 'iip_eui.rds'))
+rm(euiiip_out); gc()
 
 ##############################################################
 #### Bilateral BOP flows — individual countries           ####
@@ -78,8 +120,12 @@ saveRDS(euiiipraw, file.path(data_dir, 'iip_eui.rds'))
 countries=c("BE","BG","CZ","DK","DE","EE","IE","EL","ES","FR","HR","IT","CY","LV","LT","LU","HU","MT","NL","AT","PL","PT","RO","SI","SK","FI","SE")
 sectors=c("S1","S121","S122","S123","S12T","S13","S1P","S1V")
 
+# bop_item fixed to the financial-account items read by the filler: with bop_item open,
+# MDstats no longer parses the response (Oct 2026). FA__D__F51M is not in the bop_c6_q codelist (HTTP 400)
+bop_items=c('FA','FA__D__F','FA__D__F3','FA__D__F4','FA__D__F5','FA__D__F51','FA__D__F511','FA__D__F81','FA__F__F7','FA__O__F','FA__O__F2','FA__O__F4','FA__O__F519','FA__O__F6','FA__O__F81','FA__O__F89','FA__P__F','FA__P__F3','FA__P__F5','FA__P__F51','FA__P__F511','FA__P__F512','FA__P__F52','FA__R__F','FA__R__F2','FA__R__F3')
+
 allsecload=function(countries,cpsto='S1.ASS',dataflow='bop_c6_q') {
-  ll=paste0("Estat/",dataflow,"/Q.MIO_EUR..",sectors,".",cpsto,"..",countries)
+  ll=paste0("Estat/",dataflow,"/Q.MIO_EUR.",paste(bop_items,collapse='+'),".",sectors,".",cpsto,"..",countries)
   message(Sys.timo() , ': loading ',countries,'...')
   lapply(as.list(ll), \(x) try(mds(x,drop=FALSE),silent=TRUE))
 }
@@ -140,8 +186,10 @@ saveRDS(iamd3, file.path(data_dir, 'iip_cps_annual.rds'))
 countries=c("EA19","EA20","EU27_2020","EU28","BE","BG","CZ","DK","DE","EE","IE","EL","ES","FR","HR","IT","CY","LV","LT","LU","HU","MT","NL","AT","PL","PT","RO","SI","SK","FI","SE")
 sectors=c("S1","S11","S121","S12T","S12K", "S13", "S124", "S12O", "S12Q", "S12M", "S1M")
 
+# bop_item fixed to bop_items (defined in the bop_c6_q block): with bop_item open the quarterly
+# IIP response is no longer parsed by MDstats (Oct 2026); the annual block above still loads all items
 allsecload=function(countries,cpsto='S1.A_LE',dataflow='bop_iip6_q') {
-  ll=paste0("Estat/",dataflow,"/Q.MIO_EUR..",sectors,".",cpsto,"..",countries)
+  ll=paste0("Estat/",dataflow,"/Q.MIO_EUR.",paste(bop_items,collapse='+'),".",sectors,".",cpsto,"..",countries)
   message(Sys.timo() , ': loading ',countries,'...')
   lapply(as.list(ll), \(x) try(mds(x,drop=FALSE),silent=TRUE))
 }
