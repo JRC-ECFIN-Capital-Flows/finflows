@@ -6,8 +6,7 @@ library(MD3)
 `%&%` = function (..., collapse = NULL, recycle0 = FALSE)  .Internal(paste0(list(...), collapse, recycle0))
 
 # Set data directory
-if (!exists("data_dir")) data_dir = getwd()
-if (!exists("loaded_dir")) loaded_dir = data_dir
+data_dir   <- '\\\\siprsto06p.delta.europa.eu/ECOFIN/FinFlows/githubrepo/data/filled'
 
 
 # Load NASQ data that was already processed in 008_load_NASQ.R
@@ -25,6 +24,15 @@ names(dimnames(lq))[[3]] = names(dimnames(lqt))[[3]] = names(dimnames(lq_l))[[3]
 names(dimnames(lq))[[2]] = names(dimnames(lqt))[[2]] = names(dimnames(lq_l))[[2]] = names(dimnames(lqt_l))[[2]] = 'INSTR'
 names(dimnames(lq))[[1]] = names(dimnames(lqt))[[1]] = 'REF_SECTOR'
 names(dimnames(lq_l))[[1]] = names(dimnames(lqt_l))[[1]] = 'COUNTERPART_SECTOR'
+
+# Eurostat country codes to the codes of aall (23 Nov 2026, decided by Stefano): EL to GR and UK to GB, so that Greece
+# and the United Kingdom are one reporter each in aall, together with the QSA data of step 001. Until today these
+# objects entered aall under EL and UK, next to the QSA data under GR and GB (two reporters for one country, and the
+# cross-border chain kept EL and UK only). A code ccode does not know keeps its name (leaveifNA)
+dimnames(lq)$REF_AREA = ccode(dimnames(lq)$REF_AREA, 2, 'iso2m', leaveifNA=TRUE)
+dimnames(lqt)$REF_AREA = ccode(dimnames(lqt)$REF_AREA, 2, 'iso2m', leaveifNA=TRUE)
+dimnames(lq_l)$REF_AREA = ccode(dimnames(lq_l)$REF_AREA, 2, 'iso2m', leaveifNA=TRUE)
+dimnames(lqt_l)$REF_AREA = ccode(dimnames(lqt_l)$REF_AREA, 2, 'iso2m', leaveifNA=TRUE)
 
 ####### RENAME SECTORS AND INSTRUMENTS!
 
