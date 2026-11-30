@@ -1,10 +1,14 @@
-# 016_load_bis_lbs.R
+# 018_load_lbs.R
 # 
 # Loads MFI loans and deposits data from BIS Locational Banking Statistics
 # (Stocks and Flows, cross-country)
 # Finflows 3.0
 # -----------------------------------------------------------
-#
+# 12 Nov 2026: cache files now expire after 20 days. A cache file (country
+# data or country list) is used only if it is less than 20 days old;
+# otherwise the data are downloaded again and the file overwritten, so a
+# monthly relaunch always refreshes everything. If a refresh download fails,
+# the stale cache file stays in place and the final combine picks it up.
 #
 # Dimensions (12 excl TIME):
 # Frequency . Measure . Balance sheet position . Type of instruments . Currency denomination
@@ -27,10 +31,17 @@
 # 12 L_POS_TYPE:        A (All); N (Cross-border); R (Local); U (Unallocated)
 # -----------------------------------------------------------
 
-rm(list = ls())
+
 gc(full = TRUE, reset = TRUE)
 library(MDstats); library(MD3)
 defaultcountrycode(NULL)
+
+# --- Paths ---
+# Everything, loaders included, lives in data_dir (githubrepo/data/filled).
+# The BIS LBS buffer goes to data_dir/lbsbuffer (decided 5 Nov 2026).
+data_dir   <- '\\\\siprsto06p.delta.europa.eu/ECOFIN/FinFlows/githubrepo/data/filled'
+script_dir <- '\\\\siprsto06p.delta.europa.eu/ECOFIN/FinFlows/githubrepo/finflows/routines'
+static_dir <- '\\\\siprsto06p.delta.europa.eu/ECOFIN/FinFlows/githubrepo/data/static'
 
 # --- Setup buffer directory and log ---
 if (!dir.exists(file.path(data_dir,"lbsbuffer"))) dir.create(file.path(data_dir,"lbsbuffer"), recursive = TRUE)
@@ -46,22 +57,26 @@ vdimsel  <- ".S..A+D+G+I+M.TO1.A.5J.A.%s...A+N+R"   # %s = slot 9 L_REP_CTY
 # --- Get list of reporting countries ---
 ## Only included a few dimensions when retrieving country list (those that we will filter out anyway)
 ## If i leave everything blank, it doesn't run
-if (!file.exists(file.path(data_dir,"lbsbuffer","whatctries_lbs.rds"))) {
+wfile <- file.path(data_dir,"lbsbuffer","whatctries_lbs.rds")
+if (!file.exists(wfile) || difftime(Sys.time(), file.mtime(wfile), units = 'days') >= 20) {
   cat('Querying reporting country list from BIS LBS...\n')
   whatctries <- try(
-    mds(dfprefix %&% '/.S...TO1.A.5J.A....',
+    mds(paste0(dfprefix, '/.S...TO1.A.5J.A....'),
         labels = FALSE),
     silent = TRUE
   )
   if (is(whatctries, 'md3')) {
-    saveRDS(whatctries, file.path(data_dir,"lbsbuffer","whatctries_lbs.rds"))
+    saveRDS(whatctries, wfile)
+  } else if (file.exists(wfile)) {
+    cat('country list refresh failed, falling back to the stale cached list\n')
+    whatctries <- readRDS(wfile)
   } else {
     cat('ERROR discovering countries: ', as.character(whatctries), '\n')
     sink()
     stop('Could not discover reporting countries. Check query.')
   }
 } else {
-  whatctries <- readRDS(file.path(data_dir,"lbsbuffer","whatctries_lbs.rds"))
+  whatctries <- readRDS(wfile)
 }
 ccc <- dimcodes(whatctries)[['L_REP_CTY']]
 rm(whatctries); gc(full = TRUE, reset = TRUE)
@@ -80,8 +95,9 @@ for (cc in ccc[, 1]) {
       match(cc, ccc[, 1]), '/', NROW(ccc), ': ', cc, ' ___\n')
   
   cachefile <- file.path(data_dir, "lbsbuffer", paste0("lbs_", cc, ".rds"))
-
-  if (file.exists(cachefile)) {
+  
+  if (file.exists(cachefile) && difftime(Sys.time(), file.mtime(cachefile), units = 'days') < 20) {
+    # --- Cache fresh (less than 20 days old) ---
     cat('  cache... ')
     temp <- readRDS(cachefile)
     statusmat[cc, 'lbs'] <- 'L'
@@ -89,10 +105,13 @@ for (cc in ccc[, 1]) {
     rm(temp)
     
   } else {
+    # --- No cache or cache expired: query BIS ---
+    # (on a failed refresh the stale cache file, if present, stays in place
+    #  and the final combine below picks it up)
     cat('  querying BIS... ')
     gc(full = TRUE, reset = TRUE)
     
-    qry  <- dfprefix %&% '/' %&% sprintf(vdimsel, cc)
+    qry  <- paste0(dfprefix, '/', sprintf(vdimsel, cc))
     temp <- try(mds(qry, drop = FALSE, labels = FALSE), silent = TRUE)
     
     if (is(temp, 'md3')) {
@@ -120,7 +139,7 @@ for (cc in ccc[, 1]) {
 # --- Reporting ---
 cat('\n\n', as.character(Sys.time()), ': lbs loading results\n')
 cat('  I = loaded from BIS\n')
-cat('  L = loaded from local cache\n')
+cat('  L = loaded from local cache (fresh, under 20 days)\n')
 cat('  0 = no series available from BIS\n')
 cat('  X = server loading error\n\n')
 
@@ -151,7 +170,7 @@ if (length(cachefiles) > 0) {
   names(llbs) <- gsub('^lbs_|\\.rds$', '', basename(cachefiles))
   for (i in seq_along(cachefiles)) llbs[[i]] <- readRDS(cachefiles[i])
   saveRDS(llbs, file.path(data_dir,"lbsbuffer","alllbs.rds"))
-  cat('Done:', length(llbs), 'countries combined -> data/loaded/lbsbuffer/alllbs.rds\n')
+  cat('Done:', length(llbs), 'countries combined ->', file.path(data_dir, 'lbsbuffer', 'alllbs.rds'), '\n')
   rm(llbs); gc(full = TRUE, reset = TRUE)
 } else {
   cat('No cache files found.\n')
