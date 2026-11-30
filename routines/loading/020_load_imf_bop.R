@@ -1,9 +1,14 @@
-# 016_load_bop.R
+# 020_load_imf_bop.R
 # Loads balance of payments (financial account) data from IMF BOP
 # Finflows 3.0
 # Memory-safe: processes countries one at a time, immediately
 # saves to cache and frees memory after each query.
 # Safe to interrupt and re-run: cached countries are skipped.
+# 12 Nov 2026: cache files now expire after 20 days. A cache file (country
+# data or country list) is used only if it is less than 20 days old;
+# otherwise the data are downloaded again and the file overwritten, so a
+# monthly relaunch always refreshes everything. If a refresh download fails,
+# the stale cache file stays in place and the final combine picks it up.
 # -----------------------------------------------------------
 # BOP has 4 dimensions (excl TIME):
 #   1. COUNTRY              — reporting country (ISO3)
@@ -19,15 +24,17 @@
 # probe returns all reporters including USA directly.
 # -----------------------------------------------------------
 
-rm(list = ls())
 gc(full = TRUE, reset = TRUE)
 library(MDstats); library(MD3)
 defaultcountrycode(NULL)
 
+`%&%` = function (..., collapse = NULL, recycle0 = FALSE)  .Internal(paste0(list(...), collapse, recycle0))
+
 # --- Setup buffer directory and log ---
-if (!exists("data_dir")) data_dir = '\\\\s-jrciprnacl01p-cifs-ipsc.jrc.it/ECOFIN/FinFlows/githubrepo/data/loaded'
+data_dir <- '\\\\siprsto06p.delta.europa.eu/ECOFIN/FinFlows/githubrepo/data/filled'
 
 if (!dir.exists(file.path(data_dir, "imfbopbuffer"))) dir.create(file.path(data_dir, "imfbopbuffer"), recursive = TRUE)
+stopifnot(dir.exists(file.path(data_dir, "imfbopbuffer")))
 sink(file.path(data_dir, "imfbopbuffer", "boploader.log"), append = FALSE)
 cat(gc(), '\n')
 
@@ -39,12 +46,20 @@ vacctentry <- "A_NFA_T+L_NIL_T"
 # --- Get list of reporting countries ---
 # Probe: blank COUNTRY returns all reporters; pin accounting entry and unit
 # to keep the probe lightweight. Indicator left blank = all.
-if (!file.exists(file.path(data_dir, "imfbopbuffer", "whatctries_bop.rds"))) {
+wfile <- file.path(data_dir, "imfbopbuffer", "whatctries_bop.rds")
+if (!file.exists(wfile) || difftime(Sys.time(), file.mtime(wfile), units = 'days') >= 20) {
   cat('Querying reporting country list from IMF_DATA/BOP...\n')
-  whatctries <- mds('IMF_DATA/BOP/.A_NFA_T..USD', labels = FALSE)
-  saveRDS(whatctries, file.path(data_dir, "imfbopbuffer", "whatctries_bop.rds"))
+  whatctries <- try(mds('IMF_DATA/BOP/.A_NFA_T..USD', labels = FALSE), silent = TRUE)
+  if (is(whatctries, 'md3')) {
+    saveRDS(whatctries, wfile)
+  } else if (file.exists(wfile)) {
+    cat('country list refresh failed, falling back to the stale cached list\n')
+    whatctries <- readRDS(wfile)
+  } else {
+    stop('IMF_DATA/BOP country list download failed and no cached list exists')
+  }
 } else {
-  whatctries <- readRDS(file.path(data_dir, "imfbopbuffer", "whatctries_bop.rds"))
+  whatctries <- readRDS(wfile)
 }
 ccc <- dimcodes(whatctries)[[1]]
 rm(whatctries); gc(full = TRUE, reset = TRUE)
@@ -63,8 +78,8 @@ for (cc in ccc[, 1]) {
   
   cachefile <- file.path(data_dir, "imfbopbuffer", paste0("bop_", cc, ".rds"))
   
-  if (file.exists(cachefile)) {
-    # --- Load dims from cache (read, record dims, free immediately) ---
+  if (file.exists(cachefile) && difftime(Sys.time(), file.mtime(cachefile), units = 'days') < 20) {
+    # --- Cache fresh (less than 20 days old): load dims from cache ---
     cat(' cache... ')
     temp <- readRDS(cachefile)
     statusvec[cc] <- 'L'
@@ -73,7 +88,9 @@ for (cc in ccc[, 1]) {
     rm(temp)
     
   } else {
-    # --- Query IMF ---
+    # --- No cache or cache expired: query IMF ---
+    # (on a failed refresh the stale cache file, if present, stays in place
+    #  and the final combine below picks it up)
     cat(' querying IMF... ')
     
     # Force full garbage collection before each IMF query
@@ -115,7 +132,7 @@ for (cc in ccc[, 1]) {
 # --- Reporting ---
 cat('\n\n', as.character(Sys.time()), 'BOP loading results\n')
 cat('  I = loaded from IMF\n')
-cat('  L = loaded from local cache\n')
+cat('  L = loaded from local cache (fresh, under 20 days)\n')
 cat('  0 = no series available from IMF\n')
 cat('  X = server loading error\n\n')
 
@@ -163,5 +180,5 @@ for (i in seq_along(cachefiles)) {
 saveRDS(lbop, file.path(data_dir, "imfbopbuffer", "allimfbopresults.rds"))
 saveRDS(lbop, file.path(data_dir, 'vintages/allimfbopresults_' %&% format(Sys.Date(), "%F") %&% '.rds'))
 rm(lbop); gc(full = TRUE, reset = TRUE)
-cat('Done. Combined results saved to data/loaded/imfbopbuffer/allimfbopresults.rds\n')
+cat('Done. Combined results saved to ', file.path(data_dir, "imfbopbuffer", "allimfbopresults.rds"), '\n')
 cat(nI + nL, ' countries loaded successfully,  ', n0, ' empty,  ', nX, ' errors\n')

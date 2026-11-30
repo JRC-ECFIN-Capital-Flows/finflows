@@ -2,15 +2,30 @@
 library(MDstats)
 library(MD3)
 
+# 12 Nov 2026: the full-dataflow download of nasq_10_f_cp died after exactly 60 seconds
+# (R default options(timeout = 60) in the fresh worker process). Fix: timeout raised to
+# 3600, and each of the three network downloads retried up to 3 times with a 60 second
+# pause, as in the exchange rates loader. The data_dir fallback on getwd() is removed:
+# hardcoded UNC path as everywhere else (the main exports data_dir into the worker, the
+# assignment below just restates the same value).
+
 # Define paste0 operator
 `%&%` = function (..., collapse = NULL, recycle0 = FALSE)  .Internal(paste0(list(...), collapse, recycle0))
 
+options(timeout = 3600)
+
 # Set data directory
-if (!exists("data_dir")) data_dir = getwd()
+data_dir <- '\\\\siprsto06p.delta.europa.eu/ECOFIN/FinFlows/githubrepo/data/filled'
 
 #### LOADING CPQ TOTALS
 
-nasq_10_f_cp=mds('Estat/nasq_10_f_cp/')
+nasq_10_f_cp <- NULL
+for (attempt in 1:3) {
+  nasq_10_f_cp <- tryCatch(mds('Estat/nasq_10_f_cp/'), error = function(e) NULL)
+  if (!is.null(nasq_10_f_cp)) break
+  Sys.sleep(60)
+}
+if (is.null(nasq_10_f_cp)) stop('Estat/nasq_10_f_cp download failed after 3 attempts')
 dimnames(nasq_10_f_cp)
 
 #### CPQ 
@@ -48,10 +63,24 @@ cpq_fdi['F511......']<-cpq_F511_FDI['.....']
 saveRDS(cpq_fdi, file=file.path(data_dir, 'cpq_fdi_new.rds'))
 
 ##### plug this in at the end of the nasa_10_f_cp loader....
-cpa=cpa_raw=mds('EStat/nasa_10_f_cp')
+cpa_raw <- NULL
+for (attempt in 1:3) {
+  cpa_raw <- tryCatch(mds('EStat/nasa_10_f_cp'), error = function(e) NULL)
+  if (!is.null(cpa_raw)) break
+  Sys.sleep(60)
+}
+if (is.null(cpa_raw)) stop('EStat/nasa_10_f_cp download failed after 3 attempts')
+cpa=cpa_raw
 
 cpinfo=cpa['STK.S2+S1.S1+S11.F3.ASS+LIAB.MIO_NAC..']
-qsinfo=MDstats::mds('ECB/QSA/Q.N..W1+W2.S1+S11.S1.N.A+L.LE.F3.T._Z.XDC._T.S.V.N._T')
+
+qsinfo <- NULL
+for (attempt in 1:3) {
+  qsinfo <- tryCatch(MDstats::mds('ECB/QSA/Q.N..W1+W2.S1+S11.S1.N.A+L.LE.F3.T._Z.XDC._T.S.V.N._T'), error = function(e) NULL)
+  if (!is.null(qsinfo)) break
+  Sys.sleep(60)
+}
+if (is.null(qsinfo)) stop('ECB/QSA download failed after 3 attempts')
 
 
 

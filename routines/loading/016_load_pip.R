@@ -1,17 +1,22 @@
-# 014_load_pip.R
+# 016_load_pip.R
 # Loads portfolio investment data from IMF PIP (formerly CPIS)
 # Finflows 3.0
 # Memory-safe: processes countries one at a time, immediately
 # saves to cache and frees memory after each query.
 # Safe to interrupt and re-run: cached countries are skipped.
+# 12 Nov 2026: cache files now expire after 20 days. A cache file (country
+# data or country list) is used only if it is less than 20 days old;
+# otherwise the data are downloaded again and the file overwritten, so a
+# monthly relaunch always refreshes everything. If a refresh download fails,
+# the stale cache file stays in place and the final combine picks it up.
 # -----------------------------------------------------------
 
-if (!exists("data_dir")) data_dir = getwd()
-
-rm(list = ls())
-gc(full = TRUE, reset = TRUE)
 library(MDstats); library(MD3)
 defaultcountrycode(NULL)
+
+`%&%` = function (..., collapse = NULL, recycle0 = FALSE)  .Internal(paste0(list(...), collapse, recycle0))
+
+data_dir <- '\\\\siprsto06p.delta.europa.eu/ECOFIN/FinFlows/githubrepo/data/filled'
 
 # --- Setup buffer directory and log ---
 if (!dir.exists(file.path(data_dir,"pipbuffer"))) dir.create(file.path(data_dir,"pipbuffer"), recursive = TRUE)
@@ -24,12 +29,20 @@ vindicators <- "P_TOTINV_P_USD+P_F51_P_USD+P_F3_P_USD+P_F3_S_P_USD+P_F3_L_P_USD"
 
 # --- Get list of reporting countries ---
 # Query: all countries, assets, debt total, sector=S1, counterpart_country=USA, all freq
-if (!file.exists(file.path(data_dir,"pipbuffer","whatctries_pip.rds"))) {
+wfile <- file.path(data_dir,"pipbuffer","whatctries_pip.rds")
+if (!file.exists(wfile) || difftime(Sys.time(), file.mtime(wfile), units = 'days') >= 20) {
   cat('Querying reporting country list from IMF/PIP...\n')
-  whatctries <- mds('IMF/PIP/.A.P_F3_P_USD.S1..USA.', labels = FALSE)
-  saveRDS(whatctries, file.path(data_dir,"pipbuffer","whatctries_pip.rds"))
+  whatctries <- try(mds('IMF/PIP/.A.P_F3_P_USD.S1..USA.', labels = FALSE), silent = TRUE)
+  if (is(whatctries, 'md3')) {
+    saveRDS(whatctries, wfile)
+  } else if (file.exists(wfile)) {
+    cat('country list refresh failed, falling back to the stale cached list\n')
+    whatctries <- readRDS(wfile)
+  } else {
+    stop('IMF/PIP country list download failed and no cached list exists')
+  }
 } else {
-  whatctries <- readRDS(file.path(data_dir,"pipbuffer","whatctries_pip.rds"))
+  whatctries <- readRDS(wfile)
 }
 ccc <- dimcodes(whatctries)[[1]]
 rm(whatctries); gc(full = TRUE, reset = TRUE)
@@ -50,8 +63,8 @@ for (cc in ccc[, 1]) {
   
   cachefile <- file.path(data_dir, "pipbuffer", paste0("pip_", cc, ".rds"))
   
-  if (file.exists(cachefile)) {
-    # --- Load dims from cache (read, record dims, free immediately) ---
+  if (file.exists(cachefile) && difftime(Sys.time(), file.mtime(cachefile), units = 'days') < 20) {
+    # --- Cache fresh (less than 20 days old): load dims from cache ---
     cat(' cache... ')
     temp <- readRDS(cachefile)
     statusvec[cc] <- 'L'
@@ -60,7 +73,9 @@ for (cc in ccc[, 1]) {
     rm(temp)
     
   } else {
-    # --- Query IMF ---
+    # --- No cache or cache expired: query IMF ---
+    # (on a failed refresh the stale cache file, if present, stays in place
+    #  and the final combine below picks it up)
     cat(' querying IMF... ')
     
     # Force full garbage collection before each IMF query
@@ -102,7 +117,7 @@ cat('\n___ ', as.character(Sys.time()), ': USA (special case) ___')
 
 cachefile <- file.path(data_dir, "pipbuffer", "pip_USA.rds")
 
-if (file.exists(cachefile)) {
+if (file.exists(cachefile) && difftime(Sys.time(), file.mtime(cachefile), units = 'days') < 20) {
   cat(' cache... ')
   temp <- readRDS(cachefile)
   statusvec['USA'] <- 'L'
@@ -145,7 +160,7 @@ if (file.exists(cachefile)) {
 # --- Reporting ---
 cat('\n\n', as.character(Sys.time()), 'PIP loading results\n')
 cat('  I = loaded from IMF\n')
-cat('  L = loaded from local cache\n')
+cat('  L = loaded from local cache (fresh, under 20 days)\n')
 cat('  0 = no series available from IMF\n')
 cat('  X = server loading error\n\n')
 
