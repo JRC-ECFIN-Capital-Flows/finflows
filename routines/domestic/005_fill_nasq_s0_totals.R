@@ -6,7 +6,7 @@ library(MD3)
 `%&%` = function (..., collapse = NULL, recycle0 = FALSE)  .Internal(paste0(list(...), collapse, recycle0))
 
 # Set data directory
-if (!exists("data_dir")) data_dir = getwd()
+data_dir   <- '\\\\siprsto06p.delta.europa.eu/ECOFIN/FinFlows/githubrepo/data/filled'
 
 # Load main data matrix and processed NASQ data
 aall = readRDS(file.path(data_dir, 'intermediate_domestic_data_files/aall_rounded.rds'))
