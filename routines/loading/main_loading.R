@@ -5,6 +5,13 @@
 # R process (PSOCK cluster, base R 'parallel'). Order matters only for filling.
 # All loaders write to data_dir (data/filled); loaded_dir is mapped onto
 # data_dir inside the workers for the scripts that still reference it.
+#
+# ## TO DO: 001_finflowers_loadQSAfromECB.R saves intermediate checkpoints of
+# fflist to C:/Users/Public/finflowsbuffer (lines 133 and 193), a local drive
+# path against the UNC rule. Kept on purpose: Stefan put it there because
+# checkpoint saves to the UNC share are too slow. The final save at the end of
+# the script goes to data_dir as usual. The folder must exist on the machine
+# that runs the loader.
 ################################################################################
 
 library(MD3)
@@ -29,6 +36,8 @@ dir.create(file.path(data_dir, "domestic_loading_data_files"), showWarnings = FA
 
 ################################################################################
 # Loading plan: script and final output of each loader
+# (output = the LAST file each script saves, so that its existence means the
+# script ran to the end)
 ################################################################################
 
 loading_plan <- list(
@@ -72,30 +81,32 @@ loading_plan <- list(
     name = "ECB Investment Funds"),
   intl_equity = list(
     script = file.path(script_dir, "loading/010_load_international_equity_positions.R"),
-    output = file.path(data_dir, "lf5_eur.rds"),
+    output = file.path(data_dir, "s12q_foreign_liab.rds"),
     name = "IMF International Equity Positions"),
   gov_f5 = list(
     script = file.path(script_dir, "loading/011_govF5.R"),
     output = file.path(data_dir, "gov_equity.rds"),
     name = "Government F5 Holdings"),
-  ecb_capital = list(
-    script = file.path(script_dir, "loading/012_central_bank_holdings_ECB_F519.R"),
-    output = file.path(data_dir, "ecb_capital_md3.rds"),
-    name = "ECB Central Bank Capital Holdings"),
+  # 13 Nov 2026: the ecb_capital entry (loading/012_central_bank_holdings_ECB_F519.R)
+  # is retired from the plan. It downloaded nothing (it only read the static
+  # ecb_capital.xlsx) and duplicated domestic/012_row_equity_processing.R with an
+  # older regime logic hardcoded to 2025q4; both wrote ecb_capital_md3.rds, so the
+  # file's content depended on which pipeline ran last. The domestic step is now
+  # the sole owner of ecb_capital_md3.rds.
   
   # CROSS-BORDER DATA SOURCES
   f81_f89_f6 = list(
     script = file.path(script_dir, "loading/013_loading_F81_F89_F6.R"),
     output = file.path(data_dir, "insurancepensions.rds"),
     name = "F81, F89, F6 Data"),
-  bps = list(
-    script = file.path(script_dir, "loading/014_BPS loader.R"),
-    output = file.path(data_dir, "bps.rds"),
-    name = "ECB BPS"),
   iip_bop = list(
-    script = file.path(script_dir, "loading/015_load_iip_bop.R"),
+    script = file.path(script_dir, "loading/014_load_iip_bop.R"),
     output = file.path(data_dir, "iip_cps.rds"),
     name = "Eurostat IIP/BOP External Positions"),
+  bps = list(
+    script = file.path(script_dir, "loading/015_BPS loader.R"),
+    output = file.path(data_dir, "bps.rds"),
+    name = "ECB BPS"),
   pip = list(
     script = file.path(script_dir, "loading/016_load_pip.R"),
     output = file.path(data_dir, "pipbuffer/allpipresults.rds"),
@@ -119,7 +130,17 @@ loading_plan <- list(
   imf_iip = list(
     script = file.path(script_dir, "loading/021_load_imf_iip.R"),
     output = file.path(data_dir, "imfiipbuffer/allimfiipresults.rds"),
-    name = "IMF International Investment Position")
+    name = "IMF International Investment Position"),
+  ecbqsa_eaagg = list(
+    script = file.path(script_dir, "loading/022_load_ecbqsa_eaaggregates.R"),
+    output = file.path(data_dir, "eaaggregate_ecbqsa.rds"),
+    name = "ECB QSA Euro Area Aggregates"),
+  # 23 Nov 2026: the FND download, until now sourced by the filler european/001_prep_aalldomestic.R
+  # (european/fndloader0.R), is a loader of this plan; the filler only reads fndqsa.rds
+  ecbqsa_fnd = list(
+    script = file.path(script_dir, "loading/023_load_fndqsa.R"),
+    output = file.path(data_dir, "fndqsa.rds"),
+    name = "ECB QSA Direct Investment (FND)")
 )
 
 ################################################################################
@@ -150,14 +171,15 @@ if (length(skipped) > 0) {
 }
 
 ################################################################################
-# Parallel execution
+# Parallel execution: one task at a time per free worker (load balancing),
+# since loader durations differ by orders of magnitude
 ################################################################################
 
 cl <- makeCluster(min(length(selected), detectCores()))
 clusterEvalQ(cl, { library(MD3); library(MDstats) })
 clusterExport(cl, c("data_dir", "script_dir", "static_dir", "%&%"))
 
-status <- parLapply(cl, loading_plan[selected], function(src) {
+status <- parLapplyLB(cl, loading_plan[selected], function(src) {
   script_log <- file.path(data_dir, "logs", "loading_" %&% sub("\\.R$", "", basename(src$script)) %&% ".txt")
   start_time <- Sys.time()
   cat(sprintf("[%s] %s: STARTING\n", format(start_time, "%Y-%m-%d %H:%M:%S"), basename(src$script)), file = script_log)
