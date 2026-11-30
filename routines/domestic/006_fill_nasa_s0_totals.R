@@ -3,8 +3,7 @@ library(MDstats)
 library(MD3)
 
 # Set data directory
-if (!exists("data_dir")) data_dir = getwd()
-if (!exists("loaded_dir")) loaded_dir = data_dir
+data_dir   <- '\\\\siprsto06p.delta.europa.eu/ECOFIN/FinFlows/githubrepo/data/filled'
 
 aall=readRDS(file.path(data_dir, 'intermediate_domestic_data_files/aall_NASQ.rds'))
 setkey(aall, NULL)
@@ -19,6 +18,15 @@ names(dimnames(la))[[3]] = names(dimnames(lat))[[3]] = names(dimnames(la_l))[[3]
 names(dimnames(la))[[2]] = names(dimnames(lat))[[2]] = names(dimnames(la_l))[[2]] = names(dimnames(lat_l))[[2]] = 'INSTR'
 names(dimnames(la))[[1]] = names(dimnames(lat))[[1]] = 'REF_SECTOR'
 names(dimnames(la_l))[[1]] = names(dimnames(lat_l))[[1]] = 'COUNTERPART_SECTOR'
+
+# Eurostat country codes to the codes of aall (23 Nov 2026, decided by Stefano): EL to GR, so that Greece is one
+# reporter in aall, together with the QSA data of step 001 (until today NASA entered under EL, next to the QSA data
+# under GR). ccode also turns EU27_2020 into EU27, the code the cross-border chain keeps. A code ccode does not know
+# keeps its name (leaveifNA). The four objects saved below for 007 (la_q, lat_q, lal_q, latl_q) carry the new codes
+dimnames(la)$REF_AREA = ccode(dimnames(la)$REF_AREA, 2, 'iso2m', leaveifNA=TRUE)
+dimnames(lat)$REF_AREA = ccode(dimnames(lat)$REF_AREA, 2, 'iso2m', leaveifNA=TRUE)
+dimnames(la_l)$REF_AREA = ccode(dimnames(la_l)$REF_AREA, 2, 'iso2m', leaveifNA=TRUE)
+dimnames(lat_l)$REF_AREA = ccode(dimnames(lat_l)$REF_AREA, 2, 'iso2m', leaveifNA=TRUE)
 
 ####### RENAME SECTORS AND INSTRUMENTS!
 
