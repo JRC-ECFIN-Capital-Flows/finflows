@@ -4,8 +4,8 @@ library(MD3)
 library(tidyr)
 
 # Set data directory
-if (!exists("data_dir")) data_dir = getwd()
-if (!exists("loaded_dir")) loaded_dir = getwd()
+data_dir   <- '\\\\siprsto06p.delta.europa.eu/ECOFIN/FinFlows/githubrepo/data/filled'
+loaded_dir <- data_dir   # the loading pipeline writes everything to data/filled; data/loaded is deprecated
 
 # Load data
 aall=readRDS(file.path(data_dir, 'intermediate_domestic_data_files/aall_qsa_assumptions.rds'))
@@ -123,7 +123,23 @@ xrates_FLO[., usenames=TRUE, onlyna=TRUE] = fxppXRA_subset[.]
 ############ FILL REMAINING GAPS WITH ECB EXR (spot rates, euro as denominator)
 
 # Non-euro currencies of the countries in aall; EXR gives units of currency per EUR, we need EUR per unit
-exr = mds('ECB/EXR/Q.GBP+BGN+CZK+DKK+HUF+PLN+RON+SEK+HRK.EUR.SP00.A+E')
+# Download rule (14 Nov 2026), as in the cross-border 008 and 001: up to three attempts; a successful download is
+# saved to disk; if all three fail the saved copy is used, with a warning; with no saved copy the script stops.
+exr_file = file.path(data_dir, 'exr_domestic_q.rds')
+exr = NULL
+for (attempt in 1:3) {
+  exr = tryCatch(mds('ECB/EXR/Q.GBP+BGN+CZK+DKK+HUF+PLN+RON+SEK+HRK.EUR.SP00.A+E'), error = function(e) NULL)
+  if (!is.null(exr)) break
+  Sys.sleep(30)
+}
+if (!is.null(exr)) {
+  saveRDS(exr, exr_file)
+} else if (file.exists(exr_file)) {
+  warning('ECB EXR download failed three times: using the saved copy of ', format(file.mtime(exr_file), '%F %H:%M'))
+  exr = readRDS(exr_file)
+} else {
+  stop('ECB EXR download failed three times and no saved copy exists: ', exr_file)
+}
 exr = 1/exr
 
 # End-of-period (E) for stocks, average (A) for flows
