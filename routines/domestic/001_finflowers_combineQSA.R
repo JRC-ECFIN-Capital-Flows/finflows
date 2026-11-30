@@ -3,11 +3,11 @@ library(MDstats)
 library(MD3)
 
 # Set data directory
-if (!exists("data_dir")) data_dir = getwd()
-if (!exists("loaded_dir")) loaded_dir = data_dir
+data_dir   <- '\\\\siprsto06p.delta.europa.eu/ECOFIN/FinFlows/githubrepo/data/filled'
+loaded_dir <- data_dir   # the loading pipeline writes everything to data/filled; data/loaded is deprecated
 
 # Load the list of financial flow matrices/arrays from ECB's QSA data
-lll=readRDS(file.path(loaded_dir, 'fflist.rds'))
+lll=readRDS(file.path(data_dir, 'fflist.rds'))
 # The list contains two main components:
 # - A: Assets matrices
 # - L: Liabilities matrices
@@ -33,6 +33,10 @@ lll$Ladj = lll$L
 # [...] syntax keeps all other dimensions unchanged
 # This maintains all sector, time, and other information while focusing on global scope
 lll$Ladj$F2M= lll$Ladj$F2M[.W0...]
+
+# For deposits (F2M), keep also the domestic scope (W2) as a separate element:
+# liabilities of each issuing sector held by residents, used below on the holder row S1
+lll$Ladj$F2M_W2= lll$L$F2M[.W2...]
 
 # Standardize nomenclature: rename second dimension to COUNTERPART_SECTOR 
 # Applied to all matrices in adjusted liabilities
@@ -81,12 +85,12 @@ aall['F52',,'S0',,,'_T',] = lll$Ladj$F52  # Adjusted liability data for total ec
 # Rule : Only banks (S12K - MFIs) and government can have deposits on liabilities side
 aall['F2M',,,,,,]  =NA  # Clear all deposits data
 
-aall['F2M',,,,,,]  = lll$A$F2M[N..W2...N.A..F2M._Z._Z.XDC._T.S.V.N..]  # Fill with domestic scope data 
+aall['F2M',,,,,,]  = lll$A$F2M[N..W2...N.A..F2M.T._Z.XDC._T.S.V.N..]  # Fill with domestic scope data (MATURITY is T in the QSA deposits object)
 #aall['F2M',,,,,,]  = lll$A$F2M[.W2.....]  # OLD
 
-aall['F2M',,,'S12K',,,]  = lll$L$F2M[.W2...]  # Special handling for MFIs (banks) with domestic scope
+aall['F2M',,'S1',,,'_T',]  = lll$Ladj$F2M_W2  # Domestic scope liabilities by issuing sector, held by residents (S1)
 
-aall['F2M',,,'S0',,,]  = lll$A$F2M[N..W0..S1.N.A..F2M._Z._Z.XDC._T.S.V.N..]  # World scope data for total economy
+aall['F2M',,,'S0',,,]  = lll$A$F2M[N..W0..S1.N.A..F2M.T._Z.XDC._T.S.V.N..]  # World scope data for total economy (MATURITY is T)
 #aall['F2M',,,'S0',,,] = lll$A$F2M[.W0..S1...]  # OLD
 
 
@@ -150,7 +154,7 @@ aall['F3L',,'S0',   ,,,]  = lll$Ladj$F3[...L..]  # Adjusted liabilities
 
 # Handle Currency (F21)
 aall['F21',,,,,,]=NA  # Clear all F21 data
-aall['F21',,,'S0',,'_T',] = lll$A$F21[N....S0.N.A..F21.T._Z.XDC._T.S.V.N..]  # Set total economy assets 
+aall['F21',,,'S0',,'_T',] = lll$A$F21[N....S1.N.A..F21.T._Z.XDC._T.S.V.N..]  # Set total economy assets (COUNTERPART_SECTOR is S1 in the QSA currency object)
 #aall['F21',,,'S0',,'_T',] = lll$A$F21  # Set total economy assets
 aall['F21',,'S0',,,'_T',] = lll$Ladj$F21  # Set total economy liabilities
 
