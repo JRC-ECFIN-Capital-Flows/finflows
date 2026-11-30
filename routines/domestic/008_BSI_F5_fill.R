@@ -3,8 +3,7 @@ library(MDstats)
 library(MD3)
 
 # Set data directory
-if (!exists("data_dir")) data_dir = getwd()
-if (!exists("loaded_dir")) loaded_dir = data_dir
+data_dir   <- '\\\\siprsto06p.delta.europa.eu/ECOFIN/FinFlows/githubrepo/data/filled'
 
 # Load assets data
 asbsi= readRDS(file.path(data_dir, "bsi_assets.rds"))
