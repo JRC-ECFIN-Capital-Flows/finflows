@@ -3,8 +3,7 @@ library(MDstats)
 library(MD3)
 
 # Set data directory
-if (!exists("data_dir")) data_dir = getwd()
-if (!exists("loaded_dir")) loaded_dir = data_dir
+data_dir   <- '\\\\siprsto06p.delta.europa.eu/ECOFIN/FinFlows/githubrepo/data/filled'
 
 # Load data
 cpa= readRDS(file.path(data_dir, "cpa_new.rds"))
@@ -18,6 +17,12 @@ newnames = c(STK_FLOW='STO', GEO='REF_AREA', SECTOR2='COUNTERPART_SECTOR', SECTO
 nn = names(dimnames(cpa));     names(dimnames(cpa))     = ifelse(nn %in% names(newnames), newnames[nn], nn)
 nn = names(dimnames(cpq));     names(dimnames(cpq))     = ifelse(nn %in% names(newnames), newnames[nn], nn)
 nn = names(dimnames(cpq_fdi)); names(dimnames(cpq_fdi)) = ifelse(nn %in% names(newnames), newnames[nn], nn)
+
+# Eurostat country codes to the codes of aall (23 Nov 2026, decided by Stefano): EL to GR in the two quarterly
+# objects, so that Greece is one reporter in aall, together with the QSA data of step 001 (until today they entered
+# under EL). The annual object cpa already carries GR. A code ccode does not know keeps its name (leaveifNA)
+dimnames(cpq)$REF_AREA = ccode(dimnames(cpq)$REF_AREA, 2, 'iso2m', leaveifNA=TRUE)
+dimnames(cpq_fdi)$REF_AREA = ccode(dimnames(cpq_fdi)$REF_AREA, 2, 'iso2m', leaveifNA=TRUE)
 
 ### RENAMING STOCKS AND FLOWS
 dimnames(cpa)$STO[dimnames(cpa)$STO=='STK'] = 'LE'
