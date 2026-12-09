@@ -1,63 +1,4 @@
-# ==============================================================================
-# 004_filler_bsi.R
-# Fills MFI (S12T) bilateral loans (aa, F4/F4S/F4L) and deposits (ll, F2M) from
-# the BSI objects produced by 006_load_bsi_loans_dep.R.
-#
-# 3 Nov 2026: rewritten. ECB area codes recoded on a data.table (decision
-# Stefano, 3 Nov 2026):
-#   - U2, U3, U5 (and U5, U6, U3 of the aggregate reporter) are KEPT with their
-#     original name;
-#   - in addition, for each period, a fixed-composition euro-area code EAxx is
-#     DERIVED: from U5 for reporters that report U5 (euro area excluding the
-#     reporter), from U2 for the others (CZ, DK, GB, HU, PL, RO, SE, for which
-#     U2 is the euro area seen from outside);
-#   - exact equivalents are renamed: U6 -> W2 (domestic), U2 of the aggregate
-#     reporter -> W2 (intra-area), U4 -> EXT_EAxx of the period,
-#     U9 -> EXT_EUxx of the period; the aggregate reporter U2 -> EAxx of the period;
-#   - reporter U5: no data, dropped.
-#   The composition dates below are facts (declared exception to the
-#   no-fixed-values rule); the last composition runs to the last period in the
-#   data, never to a future date. Periods from 1999q1 (first euro-area
-#   composition), cut to aa/ll's. Explicit paths.
-#
-# Dimension orders, printed 2-3 Nov 2026 (query strings rely on them):
-# 26 Nov 2026: loans of banks to banks and to the central bank are deposits
-# (decided by Stefano on 25 and 26 Nov 2026; Erza, 20 Nov 2026: between F2M
-# and F4 these positions go to F2M). The BSI asset item "loans" (A20) includes
-# what banks hold with other banks and with the central bank, which the
-# financial accounts call deposits. Same rule as domestic 009_BSI_F4_F2M_FILL.R
-# since 26 Nov 2026, here on every counterpart area the script writes, the
-# positions inside the own country included (U6 -> W2, and U2 -> W2 for the
-# aggregate reporter), otherwise this step would fill again as loans the cells
-# 009 now leaves empty:
-#   - BSI loans (maturity A) towards S121, S122, S12K are written as deposits
-#     held by banks, aa[F2M..S12T.S121+S122+S12K.._T+_O..], stocks and flows,
-#     only on empty cells; the loans cells towards those three sectors are no
-#     longer written and stay EMPTY (not zero): no later step fills them;
-#   - total loans towards the whole economy (S1) = BSI S1 minus BSI S12K (the
-#     S1 total contains the bank part; S12K is subtracted once, also where the
-#     BSI gives S121 and S122 beside it); a negative result is left as computed;
-#   - the amount taken out of the S1 loans is written as deposits towards S1
-#     too, aa[F2M..S12T.S1.._T+_O..], so that loans plus deposits towards S1
-#     equal the original BSI total (IT towards DE, MEUR: loans 3,044, deposits
-#     28,133, total 31,177; BSI files of 12 Nov 2026);
-#   - short and long term loans (F4S, F4L) stay as the BSI gives them, on the
-#     S1 total too (reporter U2 towards outside the euro area, 2022q4: total
-#     3,755,167, short 2,520,247, long 1,234,921, of which towards S12K
-#     2,134,431): an original ECB figure is not left out, so on that row short
-#     plus long exceed the loans net of the bank part;
-#   - where the BSI has the S1 total and not the S12K part, loans towards S1
-#     are not written (the net total cannot be computed): one stock cell on the
-#     files of 12 Nov 2026 (towards outside the euro area, 2026q3);
-#   - short and long term loans towards S121, S122, S12K, if the BSI has any,
-#     are not written (the loans cells towards banks stay empty).
-#   The deposits block (liabilities, ll) is unchanged.
-#
-#   bsi_loans    : REF_AREA | MATURITY | STO | COUNTERPART_AREA | COUNTERPART_SECTOR | TIME
-#   bsi_deposits : REF_AREA | MATURITY | STO | COUNTERPART_AREA | REF_SECTOR | TIME
-#   aa : INSTR | REF_AREA | REF_SECTOR | COUNTERPART_SECTOR | STO | FUNCTIONAL_CAT | TIME | COUNTERPART_AREA
-#   ll : INSTR | COUNTERPART_AREA | COUNTERPART_SECTOR | REF_SECTOR | STO | FUNCTIONAL_CAT | TIME | REF_AREA
-# ==============================================================================
+
 
 library(MDstats); library(MD3); library(data.table)
 
@@ -213,15 +154,3 @@ saveRDS(ll,file.path(data_dir,'ll_iip_bsi.rds'))
 saveRDS(aa,file.path(data_dir,paste0('vintages/aa_iip_bsi_', format(Sys.time(),'%F'), '_.rds')))
 saveRDS(ll,file.path(data_dir,paste0('vintages/ll_iip_bsi_', format(Sys.time(),'%F'), '_.rds')))
 
-## TO DO (26 Nov 2026)
-## - DK, HU, SK: before the BSI step the ECB QSA shows sizeable true loans within banks plus central bank for these
-##   countries (domestic 009, same note); with the rule above part of them sits among the deposits.
-## - Short and long term on the S1 total (reporter U2 towards outside the euro area) are gross of the bank part, the
-##   total loans is net: short plus long exceed the total on that row (decided by Stefano, 25 Nov 2026).
-## - Loans towards S1 are not written where the BSI has the total and not the S12K part, and short and long term loans
-##   towards S121, S122, S12K are not written: both counted in check_004_after.R.
-## - Series where some quarters come from 003_filler_bps.R (ECB BPS) and others from here (BSI): counted in
-##   check_004_after.R, to look at only if a jump is found (both are ECB sources).
-## - For the aggregate reporter the position inside the area (U2 towards U2 -> W2) is written under the euro area of the
-##   period (EA19 at 2022q4) and only on empty cells: for EA18, EA19, EA20 the cell usually comes already from the
-##   domestic chain (009, same BSI figure since the loader fix of 26 Nov 2026).
