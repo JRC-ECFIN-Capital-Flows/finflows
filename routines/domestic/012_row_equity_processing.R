@@ -1,164 +1,103 @@
-# Load required packages
-library(MDstats)
-library(MD3)
+######################### CENTRAL BANKS' HOLDINGS OF ECB CAPITAL (F519, S121 vis-a-vis S2) #########################
+# Builds the quarterly paid-up capital of each NCB in the ECB (EUR mn) from the capital keys and the subscribed
+# capital, for the F519 fill in 014 (aall[F519..S121.S2.LE._O.]).
+# Source: static/ecb_capital.xlsx, sheets ECB_capital (annual paid-up capital, published) and Capital_keys_long
+# (capital keys by regime, with the euro-area / non-euro-area group of each NCB).
+# Historical regimes keep the agreed quarter mapping; from the 2024 regime onward each regime applies from the
+# quarter of its effective date to the quarter before the next one, and the last regime runs to the Q4 of the last
+# year in the ECB_capital sheet (2026: Bulgaria joins the euro area, subscribed capital unchanged).
+
 library(data.table)
+library(openxlsx)
+library(MD3)
 
-# Set data directory
-if (!exists("data_dir")) data_dir = getwd()
+data_dir   <- '\\\\siprsto06p.delta.europa.eu/ECOFIN/FinFlows/githubrepo/data/filled'
+static_dir <- '\\\\siprsto06p.delta.europa.eu/ECOFIN/FinFlows/githubrepo/data/static'
 
-# Load other equity assets/liabilities from ECB QSA
-otheq_al=mds('ECB/QSA/Q.N..W0+W1+W2...N.A+L.LE.F512+F519._Z._Z.XDC..S.V.N._T')
-saveRDS(otheq_al, file=file.path(data_dir, 'otheq_al.rds'))
+ecb_file_path <- file.path(static_dir, "ecb_capital.xlsx")
 
-# Load existing processed data
-otheq_al <- readRDS(file.path(data_dir, 'otheq_al.rds'))
-names(dimnames(otheq_al)) =gsub("^INSTR.*$","INSTR",names(dimnames(otheq_al)))
-names(dimnames(otheq_al)) =gsub("^COUNTER.*$","COUNTERPART_SECTOR",names(dimnames(otheq_al)))
-otheq_al=aperm(otheq_al,c("INSTR","REF_AREA","REF_SECTOR","COUNTERPART_SECTOR","ACCOUNTING_ENTRY","TIME"))
+### 1. Annual paid-up capital (sheet ECB_capital, header on row 4: Year | Paid-up capital (EUR mn) | Paid-up capital (EUR bn) | Note)
+capital_ts <- as.data.table(read.xlsx(ecb_file_path, sheet = "ECB_capital", startRow = 4))
+capital_ts <- capital_ts[, .(Year = suppressWarnings(as.integer(Year)),
+                             paid_up_eur_mn = as.numeric(`Paid-up.capital.(EUR.mn)`))]
+capital_ts <- capital_ts[!is.na(Year)]
+last_year <- max(capital_ts$Year)
 
-otheq=otheq_al[....A.]
+ecb_total <- capital_ts$paid_up_eur_mn
+names(ecb_total) <- as.character(capital_ts$Year)
 
-dimnames(otheq)$COUNTERPART_SECTOR = c(W0='S0' , W1='S2')[dimnames(otheq)$COUNTERPART_SECTOR]
+### 2. Capital keys by regime (sheet Capital_keys_long: Effective_date_label | Effective_date | ISO | Country | Group | Capital_key_pct | Note)
+capital_keys_long <- as.data.table(read.xlsx(ecb_file_path, sheet = "Capital_keys_long", startRow = 1))
+capital_keys_long[, Capital_key_pct := as.numeric(Capital_key_pct)]
+capital_keys_long[, regime_tag := substr(Effective_date, 1, 4)]
 
-otheq[..S2.S0.] =otheq_al[..S1.W1.L.]
-otheq[..S2.S1.] =otheq_al[..S1.W1.L.]
-otheq[..S1.S1.] = otheq[..S1.S0.] -otheq[..S1.S2.] 
-otheq[..S0.S1.] = otheq[..S1.S1.] +otheq[..S2.S1.] 
+### 3. Quarters covered by each regime
+# Complete quarterly sequence, 1999q4 to the Q4 of the last year in the ECB_capital sheet
+all_quarters <- c("1999q4", sprintf("%dq%d", rep(2000:last_year, each = 4), 1:4))
+qidx <- function(q) as.integer(substr(q, 1, 4)) * 4L + as.integer(substr(q, 6, 6))
 
-# Load main data
-aall <- readRDS(file.path(data_dir, 'intermediate_domestic_data_files/aall_cp.rds'))
-af51m=aall['F51M....LE._T+FND.1999q1:']
+# Historical regimes, agreed quarter mapping:
+#   1999 keys: 1999q4 - 2003q4; 2007 keys: 2004q1 - 2008q4 (extended back to the 2004 enlargement);
+#   2009 keys: 2009q1 - 2013q4 (the 1 Jul 2013 HR-accession keys are not used); 2014 keys: 2014q1 - 2018q4;
+#   2019 keys: 2019q1 - 2020q1; 2020 keys: 2020q2 - 2023q4 (Brexit; the partial 2020q1 stays on the 2019 keys)
+hist_periods <- rbindlist(list(
+  data.table(regime_tag = "1999", TIME = all_quarters[qidx(all_quarters) <= qidx("2003q4")]),
+  data.table(regime_tag = "2007", TIME = all_quarters[qidx(all_quarters) >= qidx("2004q1") & qidx(all_quarters) <= qidx("2008q4")]),
+  data.table(regime_tag = "2009", TIME = all_quarters[qidx(all_quarters) >= qidx("2009q1") & qidx(all_quarters) <= qidx("2013q4")]),
+  data.table(regime_tag = "2014", TIME = all_quarters[qidx(all_quarters) >= qidx("2014q1") & qidx(all_quarters) <= qidx("2018q4")]),
+  data.table(regime_tag = "2019", TIME = all_quarters[qidx(all_quarters) >= qidx("2019q1") & qidx(all_quarters) <= qidx("2020q1")]),
+  data.table(regime_tag = "2020", TIME = all_quarters[qidx(all_quarters) >= qidx("2020q2") & qidx(all_quarters) <= qidx("2023q4")])
+))
 
-otheq=add.dim(otheq,.dimname = 'CUST_BREAKDOWN',.dimcodes = '_T')
-dimnames(otheq)[[1]]='_T'
+# Recent regimes (effective date from 1 Jan 2024): from the quarter of the effective date to the quarter before the
+# next regime; the last one runs to the end of all_quarters
+recent <- unique(capital_keys_long[Effective_date >= "2024-01-01", .(regime_tag, Effective_date)])[order(Effective_date)]
+recent[, start_q := sprintf("%sq%d", substr(Effective_date, 1, 4), (as.integer(substr(Effective_date, 6, 7)) - 1L) %/% 3L + 1L)]
+recent[, start_idx := qidx(start_q)]
+recent[, end_idx := shift(start_idx, type = "lead") - 1L]
+recent[is.na(end_idx), end_idx := qidx(all_quarters[length(all_quarters)])]
+recent_periods <- recent[, .(TIME = all_quarters[qidx(all_quarters) >= start_idx & qidx(all_quarters) <= end_idx]), by = regime_tag]
 
-# Load exchange rates
-xrates <- readRDS(file.path(data_dir, 'xrates_final.rds'))
+time_periods <- rbind(hist_periods, recent_periods)
+stopifnot(all(unique(time_periods$regime_tag) %in% unique(capital_keys_long$regime_tag)))
+stopifnot(!anyDuplicated(time_periods$TIME))
 
-# Apply exchange rates
-otherequity = otheq*xrates[LE..]
-names(dimnames(otherequity)) =gsub("^INSTR.*$","INSTR_ASSET",names(dimnames(otherequity)))
+### 4. Paid-up capital by NCB and quarter: capital key x subscribed capital x paid-up share
+result_dt <- merge(time_periods,
+                   capital_keys_long[, .(regime_tag, REF_AREA = ISO, capital_key = Capital_key_pct, group = Group)],
+                   by = "regime_tag", allow.cartesian = TRUE)
+result_dt[, year := as.integer(substr(TIME, 1, 4))]
 
-af51=merge(otherequity, af51m,along = 'INSTR_ASSET')
-dimnames(af51)$INSTR_ASSET[3] = 'F51M'
+# Subscribed capital (EUR mn): EUR 5 bn at inception; 5,565 mn after the 2004 enlargement; 5,761 mn after the 2007
+# enlargement; 10,761 mn from the 29 Dec 2010 capital increase; 10,825 mn after Croatia's 2013 EU accession (unchanged since)
+result_dt[, subscribed := fcase(year <= 2003, 5000,
+                                year <= 2006, 5564.669,
+                                year <= 2009, 5760.652,
+                                year <= 2013, 10760.652,
+                                default = 10825.007)]
 
-af51[".F51M....",onlyna=TRUE] <- af51[".F512...."] + af51[".F519...."]
+# Paid-up share: euro-area NCBs pay in full; non-euro-area NCBs 5% until 2003, 7% from 2004 to 2010, 3.75% from 2011
+result_dt[, paid_pct := fcase(group == "EA", 1,
+                              year <= 2003, 0.05,
+                              year <= 2010, 0.07,
+                              default = 0.0375)]
+result_dt[, obs_value := capital_key * subscribed * paid_pct]
 
-af51=aperm(af51,c("CUST_BREAKDOWN","REF_AREA","COUNTERPART_SECTOR","REF_SECTOR","INSTR_ASSET","TIME"))
-af51["..S1...",onlyna=TRUE] <- af51["..S0..."]-af51["..S2..."]
+### 4b. Brexit transition (2020q2 - 2022q4): the UK share was reallocated at once, but the euro-area NCBs paid it up in
+# two instalments (end-2020, end-2021). Within each transition year the euro-area values are scaled so that their sum
+# equals the published total minus the (unchanged) non-euro-area contribution; relative shares among EA NCBs are kept.
+transition_quarters <- c(paste0("2020q", 2:4), paste0("2021q", 1:4), paste0("2022q", 1:4))
+result_dt[, published := ecb_total[as.character(year)]]
+result_dt[TIME %in% transition_quarters & !is.na(published),
+          `:=`(ea_sum_raw  = sum(obs_value[group == "EA"]),
+               nea_sum_raw = sum(obs_value[group == "NEA"])), by = TIME]
+result_dt[TIME %in% transition_quarters & !is.na(published) & group == "EA" & ea_sum_raw > 0,
+          obs_value := obs_value * (published - nea_sum_raw) / ea_sum_raw]
 
-# Load BOP data for F51M
-bopf51mq=mds('Estat/bop_iip6_q/Q.MIO_EUR.FA__D__F519+FA__O__F519+FA__D__F512+FA__P__F512+FA__D__F51M+FA__D__F52+FA__P__F52..S1.A_LE+L_LE.WRL_REST.')
-saveRDS(bopf51mq, file=file.path(data_dir, 'bopf51mq.rds'))
+### 5. MD3 object and save
+result_dt <- result_dt[, .(REF_AREA = as.character(REF_AREA), TIME = as.character(TIME), obs_value = as.numeric(obs_value))]
+setorder(result_dt, REF_AREA, TIME)
+ecb_capital_md3 <- as.md3(result_dt)
 
-bopf51m_a=mds('Estat/bop_iip6_q/A.MIO_EUR.FA__D__F519+FA__O__F519+FA__D__F512+FA__P__F512+FA__D__F51M+FA__D__F52+FA__P__F52..S1.A_LE+L_LE.WRL_REST.')
-
-bopf51ma=copy(bopf51m_a); frequency(bopf51ma)='Q'
-saveRDS(bopf51ma, file=file.path(data_dir, 'bopf51ma.rds'))
-### this created issues!!!
-af51[FND..S2..F51M.]<-af51[FND..S0..F51M.]
-
-names(dimnames(bopf51ma))[1]=names(dimnames(bopf51mq))[1]='REF_AREA'
-names(dimnames(bopf51mq))[2]='REF_SECTOR'
-names(dimnames(bopf51ma))[2]='REF_SECTOR'
-
-af51['_F+_O+_P+_R.....'] <- NA
-
-####QUARTERLY
-af51[FND..S2..F519.,onlyna=TRUE]<-bopf51mq["..A_LE.FA__D__F519.1998q4:"]
-af51[FND..S2..F512.,onlyna=TRUE]<-bopf51mq["..A_LE.FA__D__F512.1998q4:"]
-af51[FND..S2..F51M.,onlyna=TRUE]<-bopf51mq["..A_LE.FA__D__F51M.1998q4:"]
-af51[FND..S2..F52. ,onlyna=TRUE]<-bopf51mq["..A_LE.FA__D__F52.1998q4:" ]
-
-af51["_O..S2..F519.",onlyna=TRUE]<-bopf51mq["..A_LE.FA__O__F519.1998q4:"]
-af51["_P..S2..F512.",onlyna=TRUE]<-bopf51mq["..A_LE.FA__P__F512.1998q4:"]
-af51["_P..S2..F52.",onlyna=TRUE]<-bopf51mq["..A_LE.FA__P__F52.1998q4:"]
-
-# Liabilities
-bopf51mq_liab=copy(bopf51mq)
-names(dimnames(bopf51mq_liab))[2]='COUNTERPART_SECTOR'
-
-af51[FND...S2.F512.,onlyna=TRUE]<-bopf51mq_liab["..L_LE.FA__D__F512.1998q4:"]
-af51[FND...S2.F519.,onlyna=TRUE]<-bopf51mq_liab["..L_LE.FA__D__F519.1998q4:"]
-af51[FND...S2.F51M.,onlyna=TRUE]<-bopf51mq_liab["..L_LE.FA__D__F51M.1998q4:"]
-af51[FND...S2.F52., onlyna=TRUE]<-bopf51mq_liab["..L_LE.FA__D__F52.1998q4:" ]
-
-af51["_O...S2.F519.",onlyna=TRUE]<-bopf51mq_liab["..L_LE.FA__O__F519.1998q4:"]
-af51["_P...S2.F512.",onlyna=TRUE]<-bopf51mq_liab["..L_LE.FA__P__F512.1998q4:"]
-af51["_P...S2.F52.",onlyna=TRUE]<-bopf51mq_liab["..L_LE.FA__P__F52.1998q4:"]
-
-########### ANNUAL
-af51[FND..S2..F512.,onlyna=TRUE]<-bopf51ma["..A_LE.FA__D__F512.1998q4:"]
-af51[FND..S2..F519.,onlyna=TRUE]<-bopf51ma["..A_LE.FA__D__F519.1998q4:"]
-af51[FND..S2..F51M.,onlyna=TRUE]<-bopf51ma["..A_LE.FA__D__F51M.1998q4:"]
-af51[FND..S2..F52., onlyna=TRUE]<-bopf51ma["..A_LE.FA__D__F52.1998q4:" ]
-
-af51["_O..S2..F519.",onlyna=TRUE]<-bopf51ma["..A_LE.FA__O__F519.1998q4:"]
-af51["_P..S2..F512.",onlyna=TRUE]<-bopf51ma["..A_LE.FA__P__F512.1998q4:"]
-af51["_P..S2..F52.",onlyna=TRUE]<-bopf51ma["..A_LE.FA__P__F52.1998q4:"]
-
-bopf51ma_liab=copy(bopf51ma)
-names(dimnames(bopf51ma_liab))[2]='COUNTERPART_SECTOR'
-
-af51[FND...S2.F512.,onlyna=TRUE]<-bopf51ma_liab["..L_LE.FA__D__F512.1998q4:"]
-af51[FND...S2.F519.,onlyna=TRUE]<-bopf51ma_liab["..L_LE.FA__D__F519.1998q4:"]
-af51[FND...S2.F51M.,onlyna=TRUE]<-bopf51ma_liab["..L_LE.FA__D__F51M.1998q4:"]
-af51[FND...S2.F52., onlyna=TRUE]<-bopf51ma_liab["..L_LE.FA__D__F52.1998q4:" ]
-
-af51["_O...S2.F519.",onlyna=TRUE]<-bopf51ma_liab["..L_LE.FA__O__F519.1998q4:"]
-af51["_P...S2.F512.",onlyna=TRUE]<-bopf51ma_liab["..L_LE.FA__P__F512.1998q4:"]
-af51["_P...S2.F52.",onlyna=TRUE]<-bopf51ma_liab["..L_LE.FA__P__F52.1998q4:"]
-
-saveRDS(af51, file=file.path(data_dir, 'af51m_INT.rds'))
-
-#af51[FND..S2..F51M.]<-af51[FND..S0..F51M.]
-### ATTENTION here some S2 are bigger than S0... so we impose the max between the difference and 0
-# Calculate the differences first
-af51["_T+_F+_O+_P+_R...S1..", onlyna=TRUE] <- af51["_T+_F+_O+_P+_R...S0.."] - af51["_T+_F+_O+_P+_R...S2.."]
-af51["_T+_F+_O+_P+_R..S1...", onlyna=TRUE] <- af51["_T+_F+_O+_P+_R..S0..."] - af51["_T+_F+_O+_P+_R..S2..."]
-# Then set negative values to zero
-af51["...S1.."][which(af51["...S1.."] < 0)] <- 0
-af51["..S1..."][which(af51["..S1..."] < 0)] <- 0
-
-af51[....F51M.,onlyna=TRUE]<-af51[....F512.]+af51[....F519.]
-
-saveRDS(af51, file=file.path(data_dir, 'af51_intermediate.rds'))
-
-#### CREATE DIMENSION FOR PARTIAL SUMS
-af51["_S....."]=NA
-gc()
-
-### unflagging necessary to get the "obs_status" away
-af51=unflag(af51)
-af51_S=as.data.table(af51,.simple=TRUE)
-gc()
-
-af51cast=dcast(af51_S, ... ~ CUST_BREAKDOWN, id.vars=1:7, value.var = 'obs_value')
-gc()
-
-# Use _T when available, otherwise calculate sum
-af51cast[['_S']] <- ifelse(
-  !is.na(af51cast[['_T']]), 
-  af51cast[['_T']],  # Use existing _T when available
-  rowSums(af51cast[,c('FND','_P','_O')], na.rm=TRUE)  # Calculate from components when _T is missing
-)
-gc()
-
-af51cast2=copy(af51cast[,intersect(c(colnames(af51_S),'_S'),colnames(af51cast)),with=FALSE])
-gc()
-colnames(af51cast2)[NCOL(af51cast2)]='obs_value'
-gc()
-af51cast2[,CUST_BREAKDOWN:='_S']
-gc()
-af51_S=rbind(af51_S,af51cast2,fill=TRUE)
-gc()
-af51_M=as.md3(af51_S)
-gc()
-af51=copy(af51_M)
-
-names(dimnames(af51))[5]='INSTR'
-
-af51["_T.....",onlyna=TRUE]<-af51["_S....."]
-af51=af51["_T+FND+_O+_P....."]
-af51[".CZ.S2+S0.S1.F51M.2022q4"]
-saveRDS(af51, file=file.path(data_dir, 'af51.rds'))
+saveRDS(ecb_capital_md3, file.path(data_dir, "ecb_capital_md3.rds"))
+write.csv(result_dt, file.path(data_dir, "ecb_capital_quarterly.csv"), row.names = FALSE)
