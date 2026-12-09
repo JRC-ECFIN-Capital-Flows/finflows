@@ -2,12 +2,6 @@ library(MDstats)
 library(MD3)
 library(data.table)
 
-# Set data directory
-#data_dir= file.path(getwd(),'data')
-## paths (12 Nov 2026): hardcoded on the current host, no fallback; the script no longer
-## depends on main_filler_european.R for them. aall_domestic.rds sits under
-## data/filled/intermediate_domestic_data_files. Since 23 Nov 2026 fndqsa.rds sits under data/filled
-## like every other loader output (saved by loading/023_load_fndqsa.R), so loaded_dir is gone
 data_dir   <- '\\\\siprsto06p.delta.europa.eu/ECOFIN/FinFlows/githubrepo/data/filled'
 script_dir <- '\\\\siprsto06p.delta.europa.eu/ECOFIN/FinFlows/githubrepo/finflows/routines'
 
