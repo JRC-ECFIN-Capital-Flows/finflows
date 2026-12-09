@@ -1,29 +1,22 @@
-# Load required packages
+######################### INTERNATIONAL EQUITY POSITIONS (IMF CPIS / IIP) AND GOVERNMENT EQUITY  #########################
+# Fills aall with the rest-of-the-world equity positions from the IMF datasets prepared in
+# 010_load_international_equity_positions.R / 012_row_equity_processing.R (af5_eur, lf5_eur, af51) and with the
+# government equity series (gov_equity, from 011_govF5.R). Runs after 011_fill_CP.R, before 014.
+# IMF sector codes (S1Z, S1P, S12R, S122, S123, S11_S14_S15) are written as they are.
+
 library(MDstats)
 library(MD3)
+library(data.table)
 
-# Define zerofiller function
+data_dir   <- '\\\\siprsto06p.delta.europa.eu/ECOFIN/FinFlows/githubrepo/data/filled'
+script_dir <- '\\\\siprsto06p.delta.europa.eu/ECOFIN/FinFlows/githubrepo/finflows/routines'
+static_dir <- '\\\\siprsto06p.delta.europa.eu/ECOFIN/FinFlows/githubrepo/data/static'
+
 zerofiller=function(x, fillscalar=0){
   temp=copy(x)
   temp[onlyna=TRUE]=fillscalar
   temp
 }
-
-# Set data directory
-if (!exists("data_dir")) data_dir = getwd()
-if (!exists("loaded_dir")) loaded_dir = data_dir
-
-# Country code conversion mapping (ISO3 to ISO2)
-country_map <- c(
-  "AUT" = "AT", "BEL" = "BE", "BGR" = "BG", "CYP" = "CY", 
-  "CZE" = "CZ", "DEU" = "DE", "DNK" = "DK", "EST" = "EE",
-  "ESP" = "ES", "FIN" = "FI", "FRA" = "FR", "GBR" = "GB",
-  "GRC" = "GR", "HRV" = "HR", "HUN" = "HU", "IRL" = "IE",
-  "ITA" = "IT", "LTU" = "LT", "LUX" = "LU", "LVA" = "LV",
-  "MLT" = "MT", "NLD" = "NL", "POL" = "PL", "PRT" = "PT",
-  "ROU" = "RO", "SVK" = "SK", "SVN" = "SI", "SWE" = "SE",
-  "G163" = "EA20"
-)
 
 ####### FUNCTIONAL CATEGORY DIMENSION
 aall <- readRDS(file.path(data_dir, "intermediate_domestic_data_files/aall_cp.rds"))
@@ -35,21 +28,35 @@ gc()
 aall['....._F+_O+_P+_R.'] <- NA
 
 ### STEP ZERO: INITIAL DATA LOADING 
-af5_eur <- readRDS(file.path(loaded_dir, "af5_eur.rds"))
-lf5_eur <- readRDS(file.path(loaded_dir, "lf5_eur.rds"))
+af5_eur <- readRDS(file.path(data_dir, "af5_eur.rds"))
+lf5_eur <- readRDS(file.path(data_dir, "lf5_eur.rds"))
 
 names(dimnames(af5_eur))[1]=names(dimnames(lf5_eur))[1]='REF_AREA'  
 
-# Convert country codes from ISO3 to ISO2
-dimnames(af5_eur)$REF_AREA <- country_map[dimnames(af5_eur)$REF_AREA]
-dimnames(lf5_eur)$REF_AREA <- country_map[dimnames(lf5_eur)$REF_AREA]
+# Country codes from ISO3 to ISO2 (GR, GB); codes the dictionary does not know are left as they are,
+# and the IMF euro area aggregate G163 is mapped to EA20
+dimnames(af5_eur)$REF_AREA <- ccode(dimnames(af5_eur)$REF_AREA, origin = "iso3c", destination = "iso2c", leaveifNA = TRUE)
+dimnames(lf5_eur)$REF_AREA <- ccode(dimnames(lf5_eur)$REF_AREA, origin = "iso3c", destination = "iso2c", leaveifNA = TRUE)
+dimnames(af5_eur)$REF_AREA[dimnames(af5_eur)$REF_AREA == "G163"] <- "EA20"
+dimnames(lf5_eur)$REF_AREA[dimnames(lf5_eur)$REF_AREA == "G163"] <- "EA20"
 
-# Load af51 object containing F512 (unlisted shares), F519 (other equity), and F51M data
-af51=readRDS(file.path(loaded_dir, 'af51.rds'))
+# af51: F512 (unlisted shares), F519 (other equity), F51M, F52 from the IIP, prepared in 012_row_equity_processing.R
+af51=readRDS(file.path(data_dir, 'af51.rds'))
+# One reporter each for Greece and the United Kingdom (23 Nov 2026, decided by Stefano). af51 carries them twice: under
+# GR and GB (the part its loader takes from aall, ECB codes) and under EL and UK (the Eurostat IIP series the loader
+# then adds with onlyna, which MD3 writes as new codes). For every other country the two share one code and the
+# Eurostat value fills only what is empty: the same is done here for these two, then EL and UK leave the object.
+# On 23 Nov 2026 the two overlapped on 2,916 cells of F51M _T (2,732 equal within 1 per cent), 148 of F512, 182 of F519.
+# EU27_2020 becomes EU27, as ccode does on the NASA objects in 006 and 007 (af51 has no EU27 of its own).
+# TO DO: the right place for this is the loader that builds af51 (country codes of the Eurostat series before the fill)
+af51[".GR....", onlyna=TRUE] <- af51[".EL...."]
+af51[".GB....", onlyna=TRUE] <- af51[".UK...."]
+af51 = af51[paste0(".", paste(setdiff(dimnames(af51)$REF_AREA, c("EL", "UK")), collapse = "+"), "....")]
+dimnames(af51)$REF_AREA[dimnames(af51)$REF_AREA == "EU27_2020"] <- "EU27"
 gc()
 
-# Load government equity data containing F51, F511, F51M, and F52
-gov_equity=readRDS(file.path(loaded_dir, 'gov_equity.rds'))
+# government equity: F51, F511, F51M, F52, prepared in 011_govF5.R
+gov_equity=readRDS(file.path(data_dir, 'gov_equity.rds'))
 gc()
 
 
@@ -133,4 +140,3 @@ aall[F519..S2.S1.LE._O., onlyna=TRUE]<-lf5_eur[".O_F519_MV.1999q4:"] # Total eco
 gc()
 
 saveRDS(aall, file.path(data_dir, 'intermediate_domestic_data_files/aall_equity_bilateral_imf_gov.rds'))
-
