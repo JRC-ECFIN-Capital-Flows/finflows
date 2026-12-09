@@ -1,9 +1,15 @@
 library(MDstats) 
 library(MD3)
+library(data.table)
 
 # Set data directory
 #data_dir= file.path(getwd(),'data')
-if (!exists("data_dir")) data_dir = getwd()
+## paths (12 Nov 2026): hardcoded on the current host, no fallback; the script no longer
+## depends on main_filler_european.R for them. aall_domestic.rds sits under
+## data/filled/intermediate_domestic_data_files. Since 23 Nov 2026 fndqsa.rds sits under data/filled
+## like every other loader output (saved by loading/023_load_fndqsa.R), so loaded_dir is gone
+data_dir   <- '\\\\siprsto06p.delta.europa.eu/ECOFIN/FinFlows/githubrepo/data/filled'
+script_dir <- '\\\\siprsto06p.delta.europa.eu/ECOFIN/FinFlows/githubrepo/finflows/routines'
 
 
 ############################################################################################################################
@@ -42,7 +48,7 @@ aall[.AT.S0+S1+S2.S11.LE._T.2022q4]
 aall[.U2.....,onlyna=TRUE]<-aall[.EA.....]
 aall[.EU27.....,onlyna=TRUE]<-aall[.EU27_2020.....]
 
-aall=aall[.AT+BE+BG+CY+CZ+DE+DK+U2+EA18+EA19+EA20+EE+ES+FI+FR+HR+HU+IE+IT+LT+LU+LV+MT+NL+PL+PT+RO+SE+SI+SK+EL+UK+CH+NO+IS+TR+AL+RS+MK+U5+XK+MD+BA+ME+EU27+U4+U6+Z5+U3+U9+U8.....]
+aall=aall[.AT+BE+BG+CY+CZ+DE+DK+U2+EA18+EA19+EA20+EA21+EE+ES+FI+FR+HR+HU+IE+IT+LT+LU+LV+MT+NL+PL+PT+RO+SE+SI+SK+GR+GB+CH+NO+IS+TR+AL+RS+MK+U5+XK+MD+BA+ME+EU27+U4+U6+Z5+U3+U9+U8.....]
 
 #########################################
 #clean data 
@@ -52,14 +58,14 @@ dall=as.data.table(aall,.simple=TRUE,na.rm=TRUE)
 if (anyNA(dall$obs_value)) {dall=dall[!is.na(obs_value), ]}
 dall=dall[!(REF_SECTOR %in% c('S2I','S22', 'S21')),]
 dall=dall[!(COUNTERPART_SECTOR %in% c('S2I','S22', 'S21')),]
-dall=dall[!(REF_AREA %in% c('GR','GB','I7','I8','I9')),]
+dall=dall[!(REF_AREA %in% c('EL','UK','I7','I8','I9')),]
 
 #dall=dall[!(COUNTERPART_AREA %in% c('GR','GB','I7','I8','I9')),]
 
 mydn=dimnames(aall)
 mydn[["REF_SECTOR"]]=setdiff(mydn[["REF_SECTOR"]],c('S2I','S22', 'S21'))
 mydn[["COUNTERPART_SECTOR"]]=setdiff(mydn[["COUNTERPART_SECTOR"]],c('S2I','S22', 'S21'))
-mydn[["REF_AREA"]]=setdiff(mydn[["REF_AREA"]],c('GR','GB','I7','I8','I9'))
+mydn[["REF_AREA"]]=setdiff(mydn[["REF_AREA"]],c('EL','UK','I7','I8','I9'))
 #mydn[["COUNTERPART_AREA"]]=setdiff(mydn[["COUNTERPART_AREA"]],c('GR','GB','I7','I8','I9'))
 attr(dall, 'dcstruct') = MD3:::.dimcodesrescue(mydn,dimcodes(aall))
 attr(dall, 'dcsimp') = mydn
@@ -78,7 +84,8 @@ dimnames(aall)$FUNCTIONAL_CAT[dimnames(aall)$FUNCTIONAL_CAT=='X_T'] = '_T'
 
 #ccode(dimnames(loans_bsi)[['REF_AREA']],2,'iso2m',leaveifNA=TRUE)
 
-dimnames(aall)[['REF_AREA']] = ccode(dimnames(aall)[['REF_AREA']],2,'iso2m'); gc()
+
+dimnames(aall)[['REF_AREA']] = ccode(dimnames(aall)[['REF_AREA']],2,'iso2m',leaveifNA=TRUE); gc()
 
 aall[F.AT.S1.S2+S0.LE._T.2022q4]
 aall[F.AT.S2+S0.S1.LE._T.2022q4]
@@ -90,11 +97,56 @@ saveRDS(aall,file=file.path(data_dir,'vintages/aall_temp' %&% format(Sys.time(),
 ##############################################################
 ### load FDI Information from ECB QSA
 ##############################################################
-source(file.path(script_dir, "european/fndloader0.R"))
+
+if (!file.exists(file.path(data_dir, 'fndqsa.rds'))) stop('fndqsa.rds not found in data/filled: run loading/023_load_fndqsa.R first')
+if (as.numeric(difftime(Sys.time(), file.mtime(file.path(data_dir, 'fndqsa.rds')), units = 'days')) > 60) stop('fndqsa.rds in data/filled is of ', format(file.mtime(file.path(data_dir, 'fndqsa.rds')), '%F'), ', older than 60 days: run loading/023_load_fndqsa.R first')
 
 fnd=readRDS(file.path(data_dir, 'fndqsa.rds'))
 names(dimnames(fnd))[5] = 'INSTR'
 fnd=aperm(copy(fnd),c(5,2,3,1,4,6))
+
+##############################################################
+### FND in euro (13 Nov 2026)
+##############################################################
+
+fnd_dims <- names(dimnames(fnd))
+stopifnot(all(c('REF_AREA', 'STO', 'TIME') %in% fnd_dims))
+xrates <- readRDS(file.path(data_dir, 'xrates_final.rds'))
+stopifnot(identical(names(dimnames(xrates)), c('STO', 'REF_AREA', 'TIME')))   # as built by 003_exchange_rates_rounding
+xr_dt <- as.data.table(xrates, .simple = TRUE, na.rm = TRUE)
+xr_dt <- xr_dt[is.finite(obs_value), .(REF_AREA, STO, TIME = as.character(TIME), rate = obs_value)]
+rm(xrates)
+## unflag: the FND object carries flags, and as.data.table would add an obs_status column (15 Nov 2026)
+fdt <- as.data.table(unflag(fnd), .simple = TRUE, na.rm = TRUE)
+stopifnot(setequal(setdiff(names(fdt), 'obs_value'), fnd_dims))
+fdt <- fdt[!is.na(obs_value)]
+fdt[, TIME := as.character(TIME)]
+fdt <- merge(fdt, xr_dt, by = c('REF_AREA', 'STO', 'TIME'), all.x = TRUE)
+
+fdt[REF_AREA == 'DK', rate := 1]
+fdt[REF_AREA %in% c('I7', 'I8', 'I9', 'I10'), rate := 1]
+fnd_without_rate <- fdt[is.na(rate), .(cells = .N, first = min(TIME), last = max(TIME)), by = .(REF_AREA, STO)][order(-cells)]
+if (nrow(fnd_without_rate) > 0) stop('FND: no exchange rate in xrates_final.rds for ', paste(fnd_without_rate$REF_AREA, fnd_without_rate$STO, fnd_without_rate$first, 'to', fnd_without_rate$last, collapse = '; '))
+fdt[, obs_value := obs_value * rate]
+fdt[, rate := NULL]
+rm(xr_dt)
+fdt[obs_value == 0, obs_value := NA_real_]
+fdt <- fdt[!is.na(obs_value)]
+fnd <- as.md3(fdt[, c(fnd_dims, 'obs_value'), with = FALSE])
+fnd <- aperm(fnd, match(fnd_dims, names(dimnames(fnd))))
+stopifnot(identical(names(dimnames(fnd)), fnd_dims))
+
+## guard: FND total (S1 vs S0, instrument F, stocks) against the Eurostat IIP direct investment total, by reporter
+iipx <- readRDS(file.path(data_dir, 'iip_cps.rds'))
+stopifnot(identical(names(dimnames(iipx)), c('STO', 'geo', 'partner', 'sector10', 'bop_item', 'TIME')))
+ex <- as.data.table(iipx['A_LE..WRL_REST.S1.FA__D__F.'], .simple = TRUE, na.rm = TRUE); rm(iipx)
+ex <- ex[is.finite(obs_value), .(REF_AREA = ccode(geo, 2, 'iso2m', leaveifNA = TRUE), TIME = as.character(TIME), estat = obs_value)]
+fx <- fdt[STO == 'LE' & INSTR == 'F' & REF_SECTOR == 'S1' & COUNTERPART_SECTOR == 'S0', .(REF_AREA, TIME, fnd = obs_value)]
+rx <- merge(fx, ex, by = c('REF_AREA', 'TIME'))[estat > 0, .(ratio = median(fnd / estat), n = .N), by = REF_AREA]
+fnd_ratio_check <- rx[order(-ratio)]
+if (rx[ratio > 2.5 | ratio < 0.4, .N] > 0) stop('FND / Eurostat direct investment ratio outside [0.4, 2.5] for: ', paste(rx[ratio > 2.5 | ratio < 0.4, REF_AREA], collapse = ' '), ' (a currency the rates do not convert)')
+rm(fdt, ex, fx, rx)
+
 
 
 ##############################################################
@@ -184,9 +236,7 @@ aa[...S1....WRL_REST, usenames=TRUE, onlyna=TRUE] <- aa[...S2....W2]; gc()
 aa[...S1....W0,       usenames=TRUE, onlyna=TRUE] <- aa[...S0....W2]; gc()
 aa[...S1....W2,       usenames=TRUE, onlyna=TRUE] <- aa[...S1....W2]; gc()
 
-aa[..S1.....WRL_REST, usenames=TRUE, onlyna=TRUE] <- aa[..S2.....W2]; gc()
-aa[..S1.....W0,       usenames=TRUE, onlyna=TRUE] <- aa[..S0.....W2]; gc()
-aa[..S1.....W2,       usenames=TRUE, onlyna=TRUE] <- aa[..S1.....W2]; gc()
+
 
 
 ## Step 3: Exclude S0/S2 from REF_SECTOR (not needed for asset perspective)
@@ -209,16 +259,31 @@ dimnames(aa)
 ##############################################################
 
 ll = copy(aa)
-ll_W <- aall[..S0+S2+S1.....]
 
-dim(ll)
-dim(ll_W)
-###verbindlichkeiten S11 ll_W[F.AT.S0+S2+S1.S11.LE._T.2022q4.W2] 
-# dim(ll_W)
-# INSTR           REF_AREA         REF_SECTOR COUNTERPART_SECTOR              STO     FUNCTIONAL_CAT 
-# 38                 51                  3                 32                  2                  6 
-# TIME   COUNTERPART_AREA 
-# 117                  3
+
+DIMS_AA_ORDER <- names(dimnames(aa))
+stopifnot(identical(DIMS_AA_ORDER, c('INSTR','REF_AREA','REF_SECTOR','COUNTERPART_SECTOR','STO','FUNCTIONAL_CAT','TIME','COUNTERPART_AREA')))
+dl <- as.data.table(ll, .simple = TRUE); gc()
+stopifnot(setequal(setdiff(names(dl), 'obs_value'), DIMS_AA_ORDER))
+
+dl <- dl[!is.na(obs_value) & COUNTERPART_AREA != 'W2' &
+           !(COUNTERPART_AREA %in% c('WRL_REST', 'W0') & COUNTERPART_SECTOR == 'S1')]
+dl[, TIME := as.character(TIME)]
+dw <- as.data.table(aall[.......W2], .simple = TRUE); gc()
+stopifnot(setequal(setdiff(names(dw), 'obs_value'), setdiff(DIMS_AA_ORDER, 'COUNTERPART_AREA')))
+dw <- dw[!is.na(obs_value)]
+dw[, TIME := as.character(TIME)]
+setnames(dw, c('REF_SECTOR', 'COUNTERPART_SECTOR'), c('COUNTERPART_SECTOR', 'REF_SECTOR'))
+dw[, COUNTERPART_AREA := 'W2']
+dl <- rbind(dl, dw[, c(DIMS_AA_ORDER, 'obs_value'), with = FALSE], use.names = TRUE)
+stopifnot(!anyDuplicated(dl, by = DIMS_AA_ORDER))
+rm(dw, ll); gc()
+ll <- as.md3(dl); gc()
+rm(dl); gc()
+ll <- aperm(ll, match(DIMS_AA_ORDER, names(dimnames(ll))))
+stopifnot(identical(names(dimnames(ll)), DIMS_AA_ORDER))
+
+ll_W <- aall[..S0+S2+S1.....]
 
 names(dimnames(ll_W))[4] = 'TEMP_SECTOR'
 names(dimnames(ll_W))[3] = 'COUNTERPART_SECTOR'
@@ -227,6 +292,10 @@ names(dimnames(ll_W))[4] = 'REF_SECTOR'
 ll[...S1....WRL_REST, usenames=TRUE, onlyna=FALSE] <- ll_W[..S2.....W2]; gc()
 ll[...S1....W0,       usenames=TRUE, onlyna=FALSE] <- ll_W[..S0.....W2]; gc()
 ll[...S1....W2,       usenames=TRUE, onlyna=FALSE] <- ll_W[..S1.....W2]; gc()
+
+## check: the domestic who-to-whom of ll must be the transpose of aa
+aa[F4.AT.S11+S1M+S13+S12R.S11+S1M+S13+S12R.LE._T.2022q4.W2]
+ll[F4.AT.S11+S1M+S13+S12R.S11+S1M+S13+S12R.LE._T.2022q4.W2]
 
 tempix = dimnames(ll)[[3]]
 ll = ll[,, setdiff(tempix, c('S0', 'S2')),,,,,]
