@@ -2,7 +2,7 @@
 # Source this script from your main pipeline script.
 #
 # Usage:
-#   source(file.path(script_dir, "domestic/f51m_lp_balancer.R"))
+#   source(file.path(script_dir, "domestic/F51M_balancing.R"))
 #   aall <- balance_f51m(aall, countries, periods, w_disc=100, w_pen=1, verbose=TRUE)
 #
 # Arguments:
@@ -19,6 +19,22 @@
 #   - row/col membership maps are pre-computed
 #   - Inf values are coerced to NA before solving
 #   - write-back is batched per country (one md3 assignment per country)
+#   - a balancing cell is written back only if observed or if its row/column was constrained (NA stays NA)
+#
+# Net ceiling on the rows that cannot be closed (17 Nov 2026):
+#   A row total (holder towards all residents, holder.S1) enters the LP as an equality with a penalised slack, and
+#   only when every fixed cell of the row is observed. Until 17 Nov 2026 a row with the total but with a fixed cell
+#   missing had no constraint at all, so its balancing cells were free: the LP used S121.S11 (unlisted equity held
+#   by the central bank, issued by S11) to close the S11 column and wrote there values far above the central bank
+#   total (IT 2025q4: 215,033 against a total towards all residents of 596; 220 cells in 20 countries).
+#   Now such a row gets a hard ceiling: the sum of its balancing cells cannot exceed the row total minus the fixed
+#   cells of the row that are observed (a missing fixed cell counts as zero).
+#   The complete rows keep the equality with the penalised slack and NO hard ceiling. Tried on 17 Nov 2026 and
+#   withdrawn: with a hard ceiling on every row the S11 column no longer closed (IT 8 to 14 per cent of the column
+#   from 2013 to 2021, SE up to 9 per cent, also IE, SK, FI) and the gap switched on and off from one year to the
+#   next (SE). With the slack the LP closes the column on S12O.S11, which then exceeds its row total in some
+#   country-years (36 on the run of 17 Nov 2026: IT 11, SE 7, SK 7, SI 5, FR 3, HR 3). This is a known limit: the
+#   row and column totals of those country-years are not consistent with each other, and the LP cannot make them so.
 # ============================================================================
 
 library(lpSolve)
@@ -38,6 +54,7 @@ balance_f51m <- function(aall,
   # =================================================================
   # (A) BALANCING CELLS — edit here
   # =================================================================
+  # S12O.S12T is NOT a balancing cell: it is the S12O row residual fixed in 014 (Bank of Italy value for IT)
   balancing_cells <- c(
     "S1M.S11",
     "S11.S12T",
@@ -47,9 +64,16 @@ balance_f51m <- function(aall,
     "S12T.S12O",
     "S11.S12O",
     "S12O.S11",
-    "S12O.S12T",
     "S12O.S12Q",
-    "S13.S12O"
+    "S13.S12O",
+    "S1M.S12T",
+    "S12Q.S12O",
+    "S12Q.S12T",
+    "S13.S12T",
+    "S124.S12T",
+    "S13.S12Q",
+    "S124.S12O",
+    "S124.S12Q"
   )
   
   n_bal <- length(balancing_cells)
@@ -182,9 +206,25 @@ balance_f51m <- function(aall,
     con_rhs <- numeric(n_con_max)
     crow    <- 0L
     
+    # which rows and columns actually get a constraint (used to decide what is written back)
+    row_active <- setNames(rep(FALSE, n_sec), sub_sectors)
+    col_active <- setNames(rep(FALSE, n_sec), sub_sectors)
+    
     for (j in seq_along(sub_sectors)) {
       r <- sub_sectors[j]
+      # no constraint when the row total is missing
       if (is.na(m[r, "S1"])) next
+      # row total there, but a fixed cell of the row is not observed: no equality (the row cannot be closed), only the
+      # net ceiling (17 Nov 2026): the balancing cells of the row cannot exceed the row total minus the fixed cells
+      # that are observed. Hard constraint, no slack; never below zero, so the LP stays feasible.
+      if (anyNA(m[r, setdiff(sub_sectors, bal_cols[bal_row_map[[r]]])])) {
+        crow <- crow + 1L
+        con_mat[crow, x_idx[bal_row_map[[r]]]] <- 1
+        con_dir[crow] <- "<="
+        con_rhs[crow] <- max(0, m[r, "S1"] - fixed_row[r])
+        next
+      }
+      row_active[r] <- TRUE
       crow <- crow + 1L
       con_mat[crow, x_idx[bal_row_map[[r]]]] <- 1
       con_mat[crow, e_idx[j]] <- -1
@@ -196,6 +236,8 @@ balance_f51m <- function(aall,
     for (k in seq_along(sub_sectors)) {
       c <- sub_sectors[k]
       if (is.na(m["S1", c])) next
+      if (anyNA(m[setdiff(sub_sectors, bal_rows[bal_col_map[[c]]]), c])) next
+      col_active[c] <- TRUE
       crow <- crow + 1L
       con_mat[crow, x_idx[bal_col_map[[c]]]] <- 1
       con_mat[crow, p_idx[k]] <- -1
@@ -237,6 +279,10 @@ balance_f51m <- function(aall,
     
     sol_vals <- lp_res$solution[x_idx]
     
+    # a balancing cell is written back only if it was observed, or if its row or its column was constrained;
+    # otherwise it stays NA in aall (no zero written in place of a missing value)
+    write_mask <- !is.na(m[cbind(bal_rows, bal_cols)]) | row_active[bal_rows] | col_active[bal_cols]
+    
     m_sol <- m
     for (i in seq_len(n_bal))
       m_sol[bal_rows[i], bal_cols[i]] <- sol_vals[i]
@@ -244,7 +290,8 @@ balance_f51m <- function(aall,
     list(status      = "ok",
          disc_before = disc_before,
          disc_after  = discrepancy_table(m_sol),
-         sol_vals    = sol_vals)
+         sol_vals    = sol_vals,
+         write_mask  = write_mask)
   }
   
   # =================================================================
@@ -296,18 +343,21 @@ balance_f51m <- function(aall,
       
       # status == "ok": store one data.table per functional category,
       # with every id column already present — no column additions at write-back.
-      for (fc in c("_T", "_S")) {
-        n_results <- n_results + 1L
-        results_list[[n_results]] <- data.table(
-          INSTR              = "F51M",
-          REF_AREA           = country,
-          REF_SECTOR         = bal_rows,
-          COUNTERPART_SECTOR = bal_cols,
-          STO                = "LE",
-          FUNCTIONAL_CAT     = fc,
-          TIME               = period,
-          obs_value          = res$sol_vals
-        )
+      # Only the cells flagged in write_mask are stored (see balance_one).
+      if (any(res$write_mask)) {
+        for (fc in c("_T", "_S")) {
+          n_results <- n_results + 1L
+          results_list[[n_results]] <- data.table(
+            INSTR              = "F51M",
+            REF_AREA           = country,
+            REF_SECTOR         = bal_rows[res$write_mask],
+            COUNTERPART_SECTOR = bal_cols[res$write_mask],
+            STO                = "LE",
+            FUNCTIONAL_CAT     = fc,
+            TIME               = period,
+            obs_value          = res$sol_vals[res$write_mask]
+          )
+        }
       }
       
       n_ok <- n_ok + 1
