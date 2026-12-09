@@ -1,48 +1,4 @@
-################################################################################
-# MAIN FILLER SCRIPT - Finflows - Domestic chain
-#
-# Rewritten 13 Nov 2026 on the pattern of main_filler_european.R. The chain is
-# sequential: the steps run ONE AT A TIME, each in a FRESH R process (Rscript),
-# and the chain stops at the first failure. Every script defines its own UNC
-# paths (the exists()/getwd() fallbacks were removed on 13 Nov 2026), so
-# nothing is injected into their environment.
-#
-# The plan below is the chain as of 19 Nov 2026 (18 steps, 001 to 018). The
-# F51M satellites (interpolate_f51m.R, F51M_IT.R, F51M_balancing.R) are
-# sourced by 014 and bdi_partecipanti.py is refreshed from inside F51M_IT.R:
-# they are not steps. 012_row_equity_processing.R is the sole owner of
-# ecb_capital_md3.rds (the loading-plan twin was retired on 13 Nov 2026); it
-# reads no aall and joins the chain only through 014. On 19 Nov 2026 the sector
-# identities and the save of aall_domestic.rds left 017_F6.R for a step of their
-# own, 018_sector_aggregates.R.
-#
-# The chain is not purely linear: 004 prepares the NASQ files outside the aall
-# thread and 005 merges them; 006 hands 007 the four l*_q files; 012 hands 014
-# ecb_capital_md3; 003 hands 015, 016 and 017 xrates_final.rds (the rates that
-# convert the ECB QSA extracts downloaded in national currency, added to the
-# plan on 14 Nov 2026). The plan records these as chain inputs with the index of
-# the producing step, so a resume from step K checks that everything produced
-# before K is on disk.
-#
-# Selection (interactive): the plan is printed, then two questions, start step
-# and stop step (Enter = 1 and 18). Non-interactive runs the whole chain.
-#
-# Pre-flight: before the first step is launched, every external input of the
-# selected steps is checked (loading outputs, the static files of 012 and 014,
-# the satellite scripts), plus every chain input whose producing step is
-# before the start step. Anything missing stops the run before step one, with
-# the list.
-#
-# Logs (all in append, nothing is ever truncated): logs/filling_domestic_log.txt
-# for the main; logs/filling_<script>.txt per step, accumulating every run;
-# the live console of the step being executed goes to
-# logs/filling_<script>_live.txt (overwritten at each run, watch it for
-# progress) and is appended to the per-step log when the step ends.
-#
-# After each step the main checks the exit code AND that every output file
-# was rewritten (its mtime changed), so a step that dies without saving is an
-# error even if the process exits cleanly.
-################################################################################
+
 
 data_dir   <- '\\\\siprsto06p.delta.europa.eu/ECOFIN/FinFlows/githubrepo/data/filled'
 script_dir <- '\\\\siprsto06p.delta.europa.eu/ECOFIN/FinFlows/githubrepo/finflows/routines'
