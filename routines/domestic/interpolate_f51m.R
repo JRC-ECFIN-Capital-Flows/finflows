@@ -32,7 +32,7 @@ interpolate_f51m <- function(assets_obj, liab_obj) {
     
     # Initialize result list with S0 data (which doesn't need interpolation)
     result_list <- list()
-    result_list[[1]] <- dt_s0[, .(REF_AREA, REF_SECTOR, COUNTERPART_SECTOR, TIME, value)]
+    result_list[[1]] <- dt_s0[!is.na(value), .(REF_AREA, REF_SECTOR, COUNTERPART_SECTOR, TIME, value)]
     
     # Get all unique combinations of grouping columns
     unique_groups <- unique(dt_s0[, ..group_cols])
@@ -76,6 +76,16 @@ interpolate_f51m <- function(assets_obj, liab_obj) {
       # Merge in actual S0 quarterly values
       s0_all <- s0_grp[!is.na(value), .(year, quarter, value_s0 = value)]
       qtr_skel <- merge(qtr_skel, s0_all, by = c("year", "quarter"), all.x = TRUE)
+      
+      # S0 available only at year-end (e.g. annual sources): linear interpolation of S0 between Q4s,
+      # constant after the last Q4, nothing before the first one; observed quarterly S0 is never overwritten
+      qtr_skel[, s0_filled := FALSE]
+      s0_knots <- qtr_skel[quarter == 4 & !is.na(value_s0)]
+      if (nrow(s0_knots) >= 2) {
+        qtr_skel[, s0_interp := approx(x = s0_knots$year + 0.75, y = s0_knots$value_s0,
+                                       xout = year + (quarter - 1) / 4, method = "linear", rule = c(1, 2))$y]
+        qtr_skel[is.na(value_s0) & !is.na(s0_interp), `:=`(value_s0 = s0_interp, s0_filled = TRUE)]
+      }
       
       # Add annual information (which sector is smaller, annual values)
       qtr_skel <- merge(qtr_skel, annual[, .(year, smaller_is_s1, value_s1_q4, value_s2)], 
@@ -148,7 +158,15 @@ interpolate_f51m <- function(assets_obj, liab_obj) {
                                              TIME,
                                              value = final_s2)]
       
-      # Add S1 and S2 results to the result list
+      # Interpolated S0 quarters, with the same column structure
+      s0_out <- qtr_skel[s0_filled == TRUE, .(REF_AREA = get(group_cols[1]),
+                                              REF_SECTOR = if(sector_to_calc == "COUNTERPART_SECTOR") get(group_cols[2]) else "S0",
+                                              COUNTERPART_SECTOR = if(sector_to_calc == "COUNTERPART_SECTOR") "S0" else get(group_cols[2]),
+                                              TIME,
+                                              value = value_s0)]
+      
+      # Add S0, S1 and S2 results to the result list
+      result_list[[length(result_list) + 1]] <- s0_out
       result_list[[length(result_list) + 1]] <- s1_out
       result_list[[length(result_list) + 1]] <- s2_out
     }
