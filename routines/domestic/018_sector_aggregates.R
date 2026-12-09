@@ -7,9 +7,7 @@
 # on both sides (holder: REF_SECTOR; issuer: COUNTERPART_SECTOR), every instrument, STO and functional category.
 # The fill is onlyna: an aggregate that comes from a source is never touched.
 #
-# PRINCIPLE (Stefano, 16 to 19 Nov 2026): precision before coverage. Until 18 Nov the aggregates were the sum of the
-# components that happened to be there. Now an aggregate is written only when the components that matter are there;
-# otherwise it stays NA, and whoever uses the data fills the NA with assumptions of their own.
+
 #
 # RULE FOR S12K
 #   S121 and S12T both there      S12K = S121 + S12T
@@ -92,35 +90,7 @@
 #   with it, by the rule for S12). This also empties the sums written before 2015, where the quarterly file has no
 #   central bank detail yet and the sum was the banks alone.
 #
-# TO DO
-#   - Cross-border chain: 001_prep_aalldomestic.R moves the cells towards S2 and S0 to WRL_REST and W0 without
-#     computing any sector sum, and 007 fills S121 after that. S12K and S12 towards the rest of the world for F2, F21
-#     and F2M have to be built there, after 007; for the other instruments the sums built here are not recomputed
-#     when a cross-border filler changes one of the components. To be designed when the cross-border chain is rerun.
-#   - S12.S12 (block of Erza and Stefan at the end): it is the sum of whatever is there in the intra-financial block
-#     and it overwrites, the opposite of the rule above. Left as it is, to be discussed with them.
-#   - Reserves (deposits of banks at the central bank) count as zero when S121 is missing: ECB ILM as a source.
-#   - Instruments are treated one by one: S12 of a narrow instrument can be written while S12 of the broader one is NA
-#     and the other way round (decided 19 Nov 2026: each row stands on its own components).
-#   - A map of the central bank by reporter for equity and fund shares held abroad would be more accurate than one
-#     rule for all (small against large countries); not done, it would be a hand-kept list.
-#   - 26 Nov 2026, euro area as reporter, deposits: the rule above is applied to EA20 and EA21 only. EA18 and EA19
-#     are not touched: whether their sums between central bank and banks are built without S121 vs S121 was not
-#     looked at. The S12.S12 block at the end sums whatever is there, so F2M of EA20, S12 vs S12, still loses the
-#     central bank piece from 2025q4 (to be discussed with Erza and Stefan with that block). Why the EA20 series of
-#     Eurostat nasq_10_f_cp end in 2025q3 / 2025q4 while EA21 goes on is not known.
-#   - 26 Nov 2026, deposits of banks with banks: the flows of F2M, S12T vs S12T, are not filled from the BSI. 007
-#     writes there the annual flow on Q4; quarterly BSI flows beside it on the other quarters would count the year
-#     twice, and replacing the Q4 figure is a choice not taken. So the flows of F2M, S12 vs S12, still have the
-#     year-end piece only. A small year-end difference between the two sources stays in the stocks of the countries
-#     (2024q4: FR about 30,000, DE 67,000, IT 49,000, ES 3,000); seen at 2024q4 for these four only. EA21 keeps the
-#     year-end step (no BSI figure under EA21).
-#   - NEXT LOADING (26 Nov 2026, decided by Stefano): the S12.S12 block is left as it is on the assumption that the
-#     next loading of Eurostat nasq_10_f_cp (007_load_counterpart_info.R, cpq_new.rds) brings 2025q4 for EA20. To
-#     check then: F2M of EA20, S121 vs S121, S121 vs S12K, S12K vs S121 at 2025q4 come back from the source, and S12
-#     vs S12 no longer drops there. Until then, in the dataset of this round, F2M of EA20 S12 vs S12 is lower from
-#     2025q4 by the central bank piece (about 3.7 million MEUR, not read on the cell). The same block steps up at
-#     2015q1, where the quarterly file starts to have S121 vs S121: not treated.
+# 
 # ==============================================================================
 
 library(MDstats)
